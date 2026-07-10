@@ -1,0 +1,34 @@
+"""TENDE: Transfer Entropy Neural Diffusion Estimation.
+
+Implementation of Galeano Munoz et al., "TENDE: Transfer Entropy Neural
+Diffusion Estimation" (AISTATS 2026, arXiv:2510.14096).
+"""
+
+from .data import (
+    build_te_windows,
+    joint_ground_truth,
+    joint_system,
+    linear_gaussian_ground_truth,
+    linear_gaussian_system,
+    stack_linear,
+    stack_redundant,
+)
+from .estimator import TENDE, transfer_entropy
+from .network import ScoreNet
+from .sde import VPSDE
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "TENDE",
+    "transfer_entropy",
+    "VPSDE",
+    "ScoreNet",
+    "build_te_windows",
+    "linear_gaussian_system",
+    "joint_system",
+    "linear_gaussian_ground_truth",
+    "joint_ground_truth",
+    "stack_redundant",
+    "stack_linear",
+]

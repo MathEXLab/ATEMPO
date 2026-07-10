@@ -1,0 +1,132 @@
+import numpy as np
+import pytest
+import torch
+
+from tende import (
+    TENDE,
+    VPSDE,
+    build_te_windows,
+    joint_ground_truth,
+    joint_system,
+    linear_gaussian_ground_truth,
+    linear_gaussian_system,
+    transfer_entropy,
+)
+
+
+class TestVPSDE:
+    def setup_method(self):
+        self.sde = VPSDE()
+
+    def test_variance_preserving_identity(self):
+        t = torch.linspace(1e-5, 1.0, 100)
+        assert torch.allclose(self.sde.k(t) ** 2 + self.sde.var(t), torch.ones_like(t), atol=1e-6)
+
+    def test_importance_normalizer_matches_quadrature(self):
+        t = torch.linspace(self.sde.t_min, 1.0, 2_000_001, dtype=torch.float64)
+        integrand = self.sde.beta(t) / self.sde.var(t)
+        z_quad = torch.trapezoid(integrand, t).item()
+        assert abs(z_quad - self.sde.importance_normalizer) / z_quad < 1e-3
+
+    def test_t_from_var_inverts(self):
+        t = torch.linspace(0.01, 1.0, 50, dtype=torch.float64)
+        assert torch.allclose(self.sde.t_from_var(self.sde.var(t)), t, atol=1e-8)
+
+    def test_importance_samples_in_range(self):
+        t = self.sde.sample_t_importance(10_000)
+        assert t.min() >= self.sde.t_min and t.max() <= 1.0
+
+    def test_chi_is_one_for_unit_sigma(self):
+        # For sigma = 1 the VP-SDE keeps the N(0, I) reference invariant.
+        t = torch.linspace(1e-5, 1.0, 100)
+        assert torch.allclose(self.sde.chi(t, 1.0), torch.ones_like(t), atol=1e-6)
+
+
+class TestWindows:
+    def test_alignment(self):
+        src = np.arange(10, dtype=float)
+        tgt = np.arange(100, 110, dtype=float)
+        Y, X, Z = build_te_windows(src, tgt, k=2, l=3)
+        assert Y.shape == (7, 1) and X.shape == (7, 2) and Z.shape == (7, 3)
+        # first sample is at t = max(k, l) = 3
+        assert Y[0, 0] == tgt[3]
+        np.testing.assert_array_equal(X[0], [src[2], src[1]])
+        np.testing.assert_array_equal(Z[0], [tgt[2], tgt[1], tgt[0]])
+        # last sample is at t = T - 1
+        assert Y[-1, 0] == tgt[9]
+
+    def test_multivariate(self):
+        src = np.random.randn(50, 3)
+        tgt = np.random.randn(50, 2)
+        Y, X, Z = build_te_windows(src, tgt, k=2, l=2)
+        assert Y.shape == (48, 2) and X.shape == (48, 6) and Z.shape == (48, 4)
+
+
+class TestGroundTruth:
+    def test_joint_matches_paper_value(self):
+        # Table 2 reports 0.4152 for the joint system defaults (lam=0.5).
+        te_xy, te_yx = joint_ground_truth(lam=0.5, rho=0.9655)
+        assert te_yx == 0.0
+        assert abs(te_xy - 0.4152) < 1e-3
+
+    def test_linear_gaussian_zero_coupling(self):
+        te_xy, te_yx = linear_gaussian_ground_truth(lam=0.0)
+        assert te_xy == 0.0 and abs(te_yx) < 1e-12
+
+    def test_linear_gaussian_positive_coupling(self):
+        _, te_yx = linear_gaussian_ground_truth(bx=0.5, by=0.5, lam=0.5)
+        # against a direct Monte Carlo of the analytic conditional variances
+        assert te_yx > 0.0
+        rng = np.random.default_rng(0)
+        x, y = linear_gaussian_system(200_000, seed=1)
+        cov = np.cov(np.stack([x[1:], x[:-1], y[:-1]]))
+        v_full = cov[0, 0] - cov[0, 1:] @ np.linalg.solve(cov[1:, 1:], cov[1:, 0])
+        v_x = cov[0, 0] - cov[0, 1] ** 2 / cov[1, 1]
+        te_mc = 0.5 * np.log(v_x / v_full)
+        assert abs(te_yx - te_mc) < 0.01
+
+
+class TestEstimatorSmoke:
+    """End-to-end checks on small problems (fast on GPU, slow-ish on CPU)."""
+
+    def _run(self, approach, estimator, n=4000, epochs=250, seed=0):
+        x, y = linear_gaussian_system(n, seed=seed)
+        kwargs = dict(
+            approach=approach, estimator=estimator, epochs=epochs,
+            hidden=96, seed=seed,
+        )
+        te_yx = transfer_entropy(y, x, k=1, l=1, **kwargs)
+        te_xy = transfer_entropy(x, y, k=1, l=1, **kwargs)
+        return te_xy, te_yx
+
+    @pytest.mark.parametrize("approach,estimator", [("conditional", 1), ("joint", 2)])
+    def test_recovers_direction_linear_gaussian(self, approach, estimator):
+        _, truth_yx = linear_gaussian_ground_truth()
+        te_xy, te_yx = self._run(approach, estimator)
+        # Null direction near zero, causal direction near ground truth.
+        assert te_xy < 0.06
+        assert abs(te_yx - truth_yx) < 0.06
+        assert te_yx > 2 * te_xy
+
+    def test_joint_system_direction(self):
+        x, y = joint_system(4000, seed=0)
+        truth_xy, _ = joint_ground_truth()
+        kwargs = dict(approach="conditional", estimator=1, epochs=250, hidden=96, seed=0)
+        te_xy = transfer_entropy(x, y, k=1, l=1, **kwargs)
+        te_yx = transfer_entropy(y, x, k=1, l=1, **kwargs)
+        assert te_yx < 0.08
+        # finite-sample estimates sit somewhat below the 0.415 ground truth
+        # (cf. Figure 1 of the paper at comparable T)
+        assert abs(te_xy - truth_xy) < 0.18
+        assert te_xy > 2 * te_yx
+
+
+class TestNetwork:
+    def test_zero_init_output(self):
+        model = TENDE(epochs=1)
+        from tende.network import ScoreNet
+
+        net = ScoreNet(1, 1, 1)
+        y = torch.randn(8, 1)
+        out = net(y, torch.randn(8, 1), torch.randn(8, 1), torch.rand(8), torch.zeros(8, 3))
+        assert torch.allclose(out, torch.zeros_like(out))
