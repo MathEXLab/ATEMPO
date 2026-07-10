@@ -11,7 +11,9 @@ from tende import (
     linear_gaussian_ground_truth,
     linear_gaussian_system,
     transfer_entropy,
+    transfer_entropy_profile,  # Added to enable variable (k, l)
 )
+from tende.estimator import build_lag_encoding  # Added to enable variable (k, l)
 
 
 class TestVPSDE:
@@ -119,6 +121,37 @@ class TestEstimatorSmoke:
         # (cf. Figure 1 of the paper at comparable T)
         assert abs(te_xy - truth_xy) < 0.18
         assert te_xy > 2 * te_yx
+
+
+# Added to incorporate tests of the lag-amortized estimator to enable variable (k, l)
+class TestVariableLags:
+    def test_lag_encoding_reduces_to_original_for_single_lags(self):
+        assert build_lag_encoding(1, 1, 1, 1) == [1.0, 0.0, 0.0]     # ENC_COND_XZ
+        assert build_lag_encoding(0, 1, 1, 1) == [1.0, -1.0, 0.0]    # ENC_COND_Z
+        assert build_lag_encoding(0, 0, 1, 1) == [1.0, -1.0, -1.0]   # ENC_MARGINAL
+
+    def test_lag_encoding_marks_deeper_lags_marginalized(self):
+        assert build_lag_encoding(1, 2, 3, 2) == [1.0, 0.0, -1.0, -1.0, 0.0, 0.0]
+        assert build_lag_encoding(3, 1, 3, 2) == [1.0, 0.0, 0.0, 0.0, 0.0, -1.0]
+
+    def test_estimate_rejects_lags_outside_trained_range(self):
+        x, y = linear_gaussian_system(500, seed=0)
+        Y, X, Z = build_te_windows(y, x, k=2, l=2)
+        model = TENDE(epochs=1, seed=0).fit(Y, X, Z, k=2, l=2)
+        with pytest.raises(ValueError):
+            model.estimate(k=3, l=1)
+
+    def test_profile_flat_for_markov_system(self):
+        # The VAR(1) system is Markov of order 1, so the true TE surface is
+        # constant: TE(k, l) = TE(1, 1) for all k, l >= 1. One amortized fit
+        # must recover a flat surface at the ground truth level.
+        x, y = linear_gaussian_system(4000, seed=0)
+        _, truth = linear_gaussian_ground_truth()
+        te = transfer_entropy_profile(y, x, max_k=2, max_l=2, epochs=350, seed=0)
+        assert te.shape == (2, 2)
+        assert np.all(np.abs(te - truth) < 0.09)
+        te_null = transfer_entropy_profile(x, y, max_k=2, max_l=2, epochs=350, seed=0)
+        assert np.all(np.abs(te_null) < 0.06)
 
 
 class TestNetwork:

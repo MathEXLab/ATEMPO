@@ -13,7 +13,10 @@ from .data import (
     stack_linear,
     stack_redundant,
 )
-from .estimator import TENDE, transfer_entropy
+# Original Implementation - Now not needed
+# from .estimator import TENDE, transfer_entropy
+# Added transfer_entropy_profile to enable variable (k, l)
+from .estimator import TENDE, transfer_entropy, transfer_entropy_profile
 from .network import ScoreNet
 from .sde import VPSDE
 
@@ -22,6 +25,7 @@ __version__ = "0.1.0"
 __all__ = [
     "TENDE",
     "transfer_entropy",
+    "transfer_entropy_profile",  # Added to enable variable (k, l)
     "VPSDE",
     "ScoreNet",
     "build_te_windows",

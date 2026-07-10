@@ -9,6 +9,10 @@ sinusoidal embedding followed by a two-layer GELU MLP and injected into every
 residual block through a scale-shift mechanism. The output layer is
 zero-initialized. The network predicts the noise added to Y; the score is
 recovered as S = -eps_hat / std(t).
+
+Variable-lag extension: the encoding generalizes from the 3-slot per-variable
+vector to a (1 + K + L)-slot per-lag vector (``enc_dim``), one slot per source
+lag and per target lag, with the same {-1, 0, 1} semantics per slot.
 """
 
 from __future__ import annotations
@@ -63,10 +67,15 @@ class ScoreNet(nn.Module):
         n_blocks: int = 2,
         time_dim: int = 128,
         groups: int = 8,
+        enc_dim: int = 3,  # Added to incorporate the per-lag role encoding (1 + K + L slots) to enable variable (k, l)
     ):
         super().__init__()
         self.dim_y, self.dim_x, self.dim_z = dim_y, dim_x, dim_z
-        in_dim = dim_y + dim_x + dim_z + 3  # + encoding vector
+        # Original Implementation - Now not needed
+        # in_dim = dim_y + dim_x + dim_z + 3  # + encoding vector
+        # Added to incorporate a configurable encoding width to enable variable (k, l)
+        self.enc_dim = enc_dim
+        in_dim = dim_y + dim_x + dim_z + enc_dim  # + encoding vector
 
         self.time_embed = nn.Sequential(
             SinusoidalTimeEmbedding(time_dim),

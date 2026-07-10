@@ -27,6 +27,20 @@ te_yx = transfer_entropy(y, x, k=1, l=1)   # > 0
 te_xy = transfer_entropy(x, y, k=1, l=1)   # ≈ 0
 ```
 
+Variable-lag amortization (the lag amortization suggested in the paper's
+conclusion): one training run at maximum lags returns the whole TE lag
+surface, since using fewer lags is a marginalization the per-lag encoding
+already expresses. Additions for this are marked in the source with
+`# Added ... to enable variable (k, l)`; superseded lines are kept under
+`# Original Implementation - Now not needed`.
+
+```python
+from tende import transfer_entropy_profile
+
+te = transfer_entropy_profile(x, y, max_k=5, max_l=2)   # (5, 2) array,
+te[3, 1]                                                 # = TE(k=4, l=2)
+```
+
 Lower-level API:
 
 ```python
@@ -34,8 +48,9 @@ from tende import TENDE, build_te_windows
 
 Y, X, Z = build_te_windows(source, target, k=2, l=2)
 model = TENDE(approach="conditional", estimator=1, epochs=250)
-model.fit(Y, X, Z)
-te = model.estimate(mc_iters=10)   # nats
+model.fit(Y, X, Z, k=2, l=2)          # k, l give the lag structure of X, Z
+te = model.estimate(mc_iters=10)      # TE(2, 2) in nats
+te_11 = model.estimate(k=1, l=1)      # any smaller lag pair, same model
 ```
 
 ## The four variants
