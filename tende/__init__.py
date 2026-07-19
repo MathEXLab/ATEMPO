@@ -17,6 +17,10 @@ from .data import (
 # from .estimator import TENDE, transfer_entropy
 # Added transfer_entropy_profile to enable variable (k, l)
 from .estimator import TENDE, transfer_entropy, transfer_entropy_profile
+from .lagged_data import (
+    lagged_linear_gaussian_ground_truth,
+    lagged_linear_gaussian_system,
+)
 from .network import ScoreNet
 from .sde import VPSDE
 
@@ -26,6 +30,8 @@ __all__ = [
     "TENDE",
     "transfer_entropy",
     "transfer_entropy_profile",  # Added to enable variable (k, l)
+    "lagged_linear_gaussian_system",
+    "lagged_linear_gaussian_ground_truth",
     "VPSDE",
     "ScoreNet",
     "build_te_windows",

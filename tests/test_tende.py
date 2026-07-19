@@ -123,6 +123,50 @@ class TestEstimatorSmoke:
         assert te_xy > 2 * te_yx
 
 
+class TestLaggedSystem:
+    """Known-lag synthetic system (tende.lagged_data) — analytic ground truths."""
+
+    def test_lag1_reproduces_agm_benchmark_value(self):
+        from tende import lagged_linear_gaussian_ground_truth as gt
+
+        _, te = gt(1, 1, couplings={1: 0.5})
+        assert abs(te - 0.1276) < 5e-4  # AGM-TE / paper Table 1
+
+    def test_white_driver_step_profile(self):
+        from tende import lagged_linear_gaussian_ground_truth as gt
+
+        te = [gt(k, 1, couplings={3: 0.5}, by=0.0)[1] for k in range(1, 6)]
+        assert te[0] == te[1] == 0.0        # no information before the true lag
+        assert te[2] > 0.1                  # jump exactly at k = m = 3
+        assert abs(te[3] - te[2]) < 1e-12   # flat afterwards
+
+    def test_ar_driver_saturates_at_true_lag(self):
+        from tende import lagged_linear_gaussian_ground_truth as gt
+
+        te = [gt(k, 1, couplings={3: 0.5})[1] for k in range(1, 6)]
+        assert te[0] < te[1] < te[2]        # gradual rise
+        assert abs(te[4] - te[2]) < 1e-12   # saturated from k = m = 3
+
+    def test_simulation_matches_analytic(self):
+        import numpy as np
+
+        from tende import (
+            lagged_linear_gaussian_ground_truth as gt,
+            lagged_linear_gaussian_system,
+        )
+
+        x, y = lagged_linear_gaussian_system(200_000, couplings={2: 0.5}, seed=0)
+        rows = [x[3:], x[2:-1], y[2:-1], y[1:-2]]
+        cov = np.cov(np.stack(rows))
+
+        def cv(idx):
+            c = np.array(idx)
+            return cov[0, 0] - cov[0, c] @ np.linalg.solve(cov[np.ix_(c, c)], cov[c, 0])
+
+        te_mc = 0.5 * np.log(cv([1]) / cv([1, 2, 3]))
+        assert abs(te_mc - gt(2, 1, couplings={2: 0.5})[1]) < 0.01
+
+
 # Added to incorporate tests of the lag-amortized estimator to enable variable (k, l)
 class TestVariableLags:
     def test_lag_encoding_reduces_to_original_for_single_lags(self):

@@ -60,22 +60,29 @@ def simulate(system: str, n: int, lam: float, seed: int):
     return x, y, gt_xy, gt_yx
 
 
-def default_lambda(system: str) -> float:
+def default_lambda(system: str, data: str = "native") -> float:
     # lambda is fixed when it is not the swept parameter (Section 5.1).
+    if data == "agm":
+        # te_datasim package defaults; these reproduce the paper's ground
+        # truths (0.1276 / 0.4152). For the joint system lam is the threshold.
+        from tende.agm_data import AGM_DEFAULT_LAM
+
+        return AGM_DEFAULT_LAM[system]
     return 0.5
 
 
 def build_configs(args) -> list[dict]:
     """One config per point on the task's x-axis, per system."""
     configs = []
+    systems = getattr(args, "systems", list(SYSTEMS))
     if args.task == "sample-size":
-        for system, n in itertools.product(SYSTEMS, args.sizes):
+        for system, n in itertools.product(systems, args.sizes):
             configs.append(dict(system=system, x_value=n, n=n))
     elif args.task == "consistency":
-        for system, lam in itertools.product(SYSTEMS, args.lambdas):
+        for system, lam in itertools.product(systems, args.lambdas):
             configs.append(dict(system=system, x_value=lam, lam=lam))
     else:  # redundant / stacking
-        for system, d in itertools.product(SYSTEMS, args.dims):
+        for system, d in itertools.product(systems, args.dims):
             configs.append(dict(system=system, x_value=d, d=d))
     return configs
 
@@ -84,7 +91,19 @@ def make_dataset(args, cfg: dict, seed: int):
     """Return (x, y, gt_xy, gt_yx) arrays for one config and seed."""
     system = cfg["system"]
     n = cfg.get("n", args.samples)
-    lam = cfg.get("lam", default_lambda(system))
+    lam = cfg.get("lam", default_lambda(system, args.data))
+
+    if args.data == "agm":
+        # Use the AGM-TE benchmark simulators (te_datasim), i.e. the exact
+        # data-generating code the TENDE paper used (Appendix C.1).
+        from tende.agm_data import agm_simulate
+
+        d = cfg.get("d", 0)
+        redundant = d if args.task == "redundant" else 0
+        replicates = d if args.task == "stacking" else 1
+        return agm_simulate(
+            system, n, seed, lam=lam, redundant=redundant, replicates=replicates
+        )
 
     if args.task == "redundant":
         x, y, gt_xy, gt_yx = simulate(system, n, lam, seed)
@@ -126,6 +145,11 @@ def main() -> None:
                         help="redundant/stacking tasks: dimension counts")
     parser.add_argument("--quick", action="store_true",
                         help="fast smoke settings (small T, few epochs, 1 seed)")
+    parser.add_argument("--systems", nargs="+", default=list(SYSTEMS),
+                        choices=list(SYSTEMS), help="restrict to a subset of the systems")
+    parser.add_argument("--data", choices=["native", "agm"], default="native",
+                        help="data source: 'native' = this repo's simulators, "
+                             "'agm' = the te_datasim simulators used by the paper")
     parser.add_argument("--out", type=Path, default=Path("results"))
     args = parser.parse_args()
 
@@ -166,7 +190,8 @@ def main() -> None:
                     done += 1
                 mean, std = float(np.mean(estimates)), float(np.std(estimates))
                 rows.append(dict(
-                    task=args.task, system=cfg["system"], x_value=cfg["x_value"],
+                    task=args.task, data=args.data,
+                    system=cfg["system"], x_value=cfg["x_value"],
                     variant=variant, direction=direction,
                     te_mean=mean, te_std=std, ground_truth=gt, n_seeds=args.seeds,
                 ))
@@ -206,6 +231,8 @@ def plot(rows: list[dict], args) -> None:
         for row, direction in enumerate(("xy", "yx")):
             ax = axes[row][col]
             pts = [r for r in rows if r["system"] == system and r["direction"] == direction]
+            if not pts:  # e.g. a --systems subset run
+                continue
             xs = sorted({r["x_value"] for r in pts})
             ax.plot(xs, [next(r["ground_truth"] for r in pts if r["x_value"] == v) for v in xs],
                     "k--", label="Ground truth")

@@ -16,6 +16,10 @@ dev = [
     "pytest>=8.0",
     "matplotlib>=3.8",
 ]
+# the AGM-TE benchmark data simulators used by the TENDE paper (Appendix C.1)
+agm = [
+    "te-datasim @ git+https://github.com/dkornai/TE_datasim",
+]
 
 [build-system]
 requires = ["hatchling"]
