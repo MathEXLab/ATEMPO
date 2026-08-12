@@ -2,18 +2,22 @@ import numpy as np
 import pytest
 import torch
 
+from tende_datasets import (
+    joint_ground_truth,
+    joint_system,
+    lagged_linear_gaussian_ground_truth,
+    lagged_linear_gaussian_system,
+    linear_gaussian_ground_truth,
+    linear_gaussian_system,
+)
 from tende import (
     TENDE,
     VPSDE,
     build_te_windows,
-    joint_ground_truth,
-    joint_system,
-    linear_gaussian_ground_truth,
-    linear_gaussian_system,
     transfer_entropy,
-    transfer_entropy_profile,  # Added to enable variable (k, l)
+    transfer_entropy_profile,
 )
-from tende.estimator import build_lag_encoding  # Added to enable variable (k, l)
+from tende.estimator import build_lag_encoding
 
 
 class TestVPSDE:
@@ -123,26 +127,26 @@ class TestEstimatorSmoke:
         assert te_xy > 2 * te_yx
 
 
+gt = lagged_linear_gaussian_ground_truth
+
+
 class TestLaggedSystem:
-    """Known-lag synthetic system (tende.lagged_data) — analytic ground truths."""
+    """Known-lag synthetic system (datasets.lagged) — analytic ground truths."""
 
     def test_lag1_reproduces_agm_benchmark_value(self):
-        from tende import lagged_linear_gaussian_ground_truth as gt
-
+        
         _, te = gt(1, 1, couplings={1: 0.5})
         assert abs(te - 0.1276) < 5e-4  # AGM-TE / paper Table 1
 
     def test_white_driver_step_profile(self):
-        from tende import lagged_linear_gaussian_ground_truth as gt
-
+        
         te = [gt(k, 1, couplings={3: 0.5}, by=0.0)[1] for k in range(1, 6)]
         assert te[0] == te[1] == 0.0        # no information before the true lag
         assert te[2] > 0.1                  # jump exactly at k = m = 3
         assert abs(te[3] - te[2]) < 1e-12   # flat afterwards
 
     def test_ar_driver_saturates_at_true_lag(self):
-        from tende import lagged_linear_gaussian_ground_truth as gt
-
+        
         te = [gt(k, 1, couplings={3: 0.5})[1] for k in range(1, 6)]
         assert te[0] < te[1] < te[2]        # gradual rise
         assert abs(te[4] - te[2]) < 1e-12   # saturated from k = m = 3
@@ -150,11 +154,7 @@ class TestLaggedSystem:
     def test_simulation_matches_analytic(self):
         import numpy as np
 
-        from tende import (
-            lagged_linear_gaussian_ground_truth as gt,
-            lagged_linear_gaussian_system,
-        )
-
+        
         x, y = lagged_linear_gaussian_system(200_000, couplings={2: 0.5}, seed=0)
         rows = [x[3:], x[2:-1], y[2:-1], y[1:-2]]
         cov = np.cov(np.stack(rows))

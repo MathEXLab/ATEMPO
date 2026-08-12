@@ -98,3 +98,31 @@ def agm_simulate(
     gt_xy = float(sim.analytic_transfer_entropy("X", "Y"))
     gt_yx = float(sim.analytic_transfer_entropy("Y", "X"))
     return x, y, gt_xy, gt_yx
+
+
+def agm_ground_truth(system: str, lam: float | None = None) -> tuple[float, float]:
+    """(TE_{X->Y}, TE_{Y->X}) for a te_datasim system at its default settings."""
+    sims = _import_simulators()
+    lam = AGM_DEFAULT_LAM[system] if lam is None else float(lam)
+    params = dict(coupling=lam) if system == "linear_gaussian" else dict(lam=lam)
+    sim = sims[(system, "bv")](**params)
+    return (float(sim.analytic_transfer_entropy("X", "Y")),
+            float(sim.analytic_transfer_entropy("Y", "X")))
+
+
+def neural_null_pair(n: int, seed: int):
+    """(src, tgt) from the spiking simulator on a known-zero direction:
+    spike_counts -> neural_activity has TE exactly 0 at every lag."""
+    import sys
+
+    import te_datasim
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(te_datasim.__file__).parent))
+    from te_datasim.neural import NeuralSimulator
+
+    A = np.array([[-1.0, 0, 0], [0.5, -1, 0], [0, 0.5, -1.0]])
+    C = np.array([[1.0], [0.0], [0.0]])
+    sim = NeuralSimulator(A=A, C=C, samplerate=1)
+    _, neural, _, spikes = sim.simulate(int(n), seed=int(seed))
+    return np.asarray(spikes)[:, :1], np.asarray(neural)[: len(spikes), :1]

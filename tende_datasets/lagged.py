@@ -1,7 +1,7 @@
 """Synthetic systems with known causal lags, for lag-identification tests.
 
 This module is our own extension — it does NOT modify or replace te_datasim
-(tende.agm_data), which we keep verbatim for comparability with the paper and
+(tende_datasets.external), which we keep verbatim for comparability with the paper and
 other estimators. The system generalizes the AGM-TE linear Gaussian benchmark
 by allowing the source to couple at arbitrary (possibly multiple) delays:
 
@@ -27,7 +27,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy import linalg
+from scipy import linalg, stats
 
 AGM_PARAMS = dict(bx=0.8, by=0.4, sx=math.sqrt(0.2), sy=math.sqrt(0.2))
 
@@ -62,6 +62,98 @@ def lagged_linear_gaussian_system(
                 x[t] += c * y[t - m]
     assert burn_in > m_max
     return x[burn_in:], y[burn_in:]
+
+
+def delayed_threshold_system(
+    n: int,
+    m: int = 3,
+    rho: float = 0.9,
+    lam: float = 0.0,
+    seed: int | None = None,
+    burn_in: int = 1000,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Nonlinear system with a controllable causal delay m.
+
+    Generalizes the te_datasim / TENDE joint process (Eq. 20) so the source
+    acts at lag m instead of lag 1:
+
+        y_t = z_{t-1}                              if y_{t-1} <  lam
+        y_t = rho x_{t-m} + sqrt(1-rho^2) z_{t-1}  if y_{t-1} >= lam
+
+    with x_t, z_t iid N(0, 1). Because x is iid, x_{t-j} carries no
+    information about x_{t-m} for j != m, so TE_{X->Y}(k) is exactly 0 for
+    k < m and jumps to its full value at k = m — a clean step profile whose
+    height is known in closed form. The regime switch makes the dependence
+    nonlinear, so linear estimators (VAR/Granger) cannot recover it.
+    Returns (x, y) of length n; TE_{Y->X} = 0 for all lags.
+    """
+    rng = np.random.default_rng(seed)
+    total = n + burn_in
+    x = rng.normal(size=total)
+    z = rng.normal(size=total)
+    y = np.zeros(total)
+    for t in range(m, total):
+        if y[t - 1] < lam:
+            y[t] = z[t - 1]
+        else:
+            y[t] = rho * x[t - m] + np.sqrt(1.0 - rho**2) * z[t - 1]
+    return x[burn_in:], y[burn_in:]
+
+
+def delayed_threshold_ground_truth(
+    k: int = 1, l: int = 1, m: int = 3, rho: float = 0.9, lam: float = 0.0
+) -> tuple[float, float]:
+    """Exact (TE_{X->Y}, TE_{Y->X}) at query lags (k, l) for the delayed
+    threshold system: a step at k = m of height -1/2 (1-Phi(lam)) log(1-rho^2)
+    (Zhang et al., 2019), zero below it. Requires l >= 1 so the regime
+    indicator y_{t-1} is in the conditioning set. TE_{Y->X} = 0 always."""
+    if k < m:
+        return 0.0, 0.0
+    te = -0.5 * (1.0 - stats.norm.cdf(lam)) * np.log(1.0 - rho**2)
+    return float(te), 0.0
+
+
+def drifting_delay_system(
+    n: int,
+    m_early: int = 2,
+    m_late: int = 5,
+    switch_frac: float = 0.5,
+    c: float = 0.8,
+    by: float = 0.5,
+    sigma: float = 0.3,
+    seed: int | None = None,
+    burn_in: int = 200,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Nonstationary system whose causal delay changes partway through.
+
+        x_t ~ N(0, 1) iid
+        y_t = by y_{t-1} + c x_{t-m(t)} + sigma eps_t
+        m(t) = m_early for t < switch, m_late after
+
+    Because x is iid, x_{t-m} is independent of the target's own past, so
+    within each segment the exact profile is a clean step at that segment's
+    delay (see drifting_delay_ground_truth). Returns (x, y, delay) with
+    delay[t] the active delay, for scoring a window x lag surface.
+    """
+    rng = np.random.default_rng(seed)
+    total = n + burn_in
+    switch = burn_in + int(switch_frac * n)
+    x = rng.normal(size=total)
+    eps = rng.normal(0.0, sigma, total)
+    y = np.zeros(total)
+    delay = np.where(np.arange(total) < switch, m_early, m_late)
+    for t in range(max(m_early, m_late), total):
+        y[t] = by * y[t - 1] + c * x[t - delay[t]] + eps[t]
+    return x[burn_in:], y[burn_in:], delay[burn_in:]
+
+
+def drifting_delay_ground_truth(
+    k: int, m: int, c: float = 0.8, sigma: float = 0.3
+) -> float:
+    """Exact TE_{X->Y}(k) inside a segment with active delay m: zero for
+    k < m, and 1/2 log((c^2 + sigma^2)/sigma^2) once lag m is included
+    (x is iid, so no other lag carries information)."""
+    return 0.0 if k < m else float(0.5 * np.log((c**2 + sigma**2) / sigma**2))
 
 
 def _stationary_state_cov(couplings, bx, by, sx, sy, H):

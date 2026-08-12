@@ -132,6 +132,36 @@ class TENDE:
         a = np.asarray(a, dtype=np.float64)
         return (a - a.mean(axis=0)) / a.std(axis=0)
 
+    # Added to enable estimation on held-out windows (memorization-gap
+    # metric): standardization statistics are fitted on the training windows
+    # and reapplied verbatim to any new windows.
+    def _fit_standardize(self, name: str, a: np.ndarray) -> torch.Tensor:
+        a = np.asarray(a, dtype=np.float64)
+        mean, std = a.mean(axis=0), a.std(axis=0)
+        self._norm[name] = (mean, std)
+        return torch.tensor((a - mean) / std, dtype=torch.float32, device=self.device)
+
+    def _apply_standardize(self, name: str, a: np.ndarray) -> torch.Tensor:
+        mean, std = self._norm[name]
+        return torch.tensor((np.asarray(a, dtype=np.float64) - mean) / std,
+                            dtype=torch.float32, device=self.device)
+
+    @torch.no_grad()
+    def estimate_on(self, Y: np.ndarray, X: np.ndarray, Z: np.ndarray, **kwargs) -> float:
+        """TE estimate on windows that were NOT used for fitting (e.g. a
+        held-out half), standardized with the training statistics. Accepts
+        the same keyword arguments as estimate()."""
+        if self._data is None:
+            raise RuntimeError("call fit() before estimate_on()")
+        saved = self._data
+        try:
+            self._data = (self._apply_standardize("Y", Y),
+                          self._apply_standardize("X", X),
+                          self._apply_standardize("Z", Z))
+            return self.estimate(**kwargs)
+        finally:
+            self._data = saved
+
     # Original Implementation - Now not needed (superseded by per-lag task
     # sampling below; for K = L = 1 the new sampler draws from exactly the
     # same encodings, so the original behavior is recovered as a special case)
@@ -188,9 +218,16 @@ class TENDE:
         """
         if self.seed is not None:
             torch.manual_seed(self.seed)
-        Yt = torch.tensor(self._standardize(Y), dtype=torch.float32, device=self.device)
-        Xt = torch.tensor(self._standardize(X), dtype=torch.float32, device=self.device)
-        Zt = torch.tensor(self._standardize(Z), dtype=torch.float32, device=self.device)
+        # Original Implementation - Now not needed
+        # Yt = torch.tensor(self._standardize(Y), dtype=torch.float32, device=self.device)
+        # Xt = torch.tensor(self._standardize(X), dtype=torch.float32, device=self.device)
+        # Zt = torch.tensor(self._standardize(Z), dtype=torch.float32, device=self.device)
+        # Added to store the training normalization statistics so held-out
+        # windows can be standardized identically (memorization-gap metric)
+        self._norm = {}
+        Yt = self._fit_standardize("Y", Y)
+        Xt = self._fit_standardize("X", X)
+        Zt = self._fit_standardize("Z", Z)
         self._data = (Yt, Xt, Zt)
 
         # Added to incorporate per-lag block sizes and the (k, l) score task
@@ -364,6 +401,58 @@ class TENDE:
                 total += 0.5 * val.sum().item()
                 count += b
         return z_is * total / count
+
+    # Added to incorporate local (per-window) transfer entropy for
+    # event-detection experiments: the same Monte Carlo integrand as
+    # estimate(), but kept per data window instead of averaged over the
+    # dataset. The values average to the global TE, decomposing it in time;
+    # spikes mark windows where the source was actually informative.
+    @torch.no_grad()
+    def local_estimate(
+        self, mc_iters: int = 30, batch_size: int = 4096,
+        k: int | None = None, l: int | None = None,
+    ) -> np.ndarray:
+        """Per-window Monte Carlo estimates of the estimator-1 integrand
+        (score-difference form), averaged over mc_iters diffusion draws.
+        Returns an array of length N aligned with the fitted windows;
+        its mean is the global estimate of I(Y; X_{1:k} | Z_{1:l})."""
+        if self._data is None:
+            raise RuntimeError("call fit() before local_estimate()")
+        k = self._K if k is None else k
+        l = self._L if l is None else l
+        Yt, Xt, Zt = self._data
+        n = len(Yt)
+        z_is = self.sde.importance_normalizer
+        acc = torch.zeros(n, device=self.device)
+        for _ in range(mc_iters):
+            for start in range(0, n, batch_size):
+                y = Yt[start : start + batch_size]
+                x = Xt[start : start + batch_size]
+                z = Zt[start : start + batch_size]
+                t = self.sde.sample_t_importance(len(y), device=self.device)
+                eps = torch.randn_like(y)
+                y_t = self.sde.diffuse(y, t, eps)
+                eps_xz, eps_z, _ = self._scores(y_t, x, z, t, k, l)
+                acc[start : start + len(y)] += 0.5 * ((eps_xz - eps_z) ** 2).sum(dim=1)
+        return (z_is * acc / mc_iters).cpu().numpy()
+
+    # Added to incorporate the (window x lag) local surface: local_estimate
+    # swept over source lags, so one trained model answers *which lag*
+    # carried information at *which moment*.
+    def local_profile(self, mc_iters: int = 30, l: int | None = None,
+                      max_k: int | None = None, **kwargs) -> np.ndarray:
+        """Local TE for every window and every k = 1..max_k.
+
+        Returns L with shape (n_windows, max_k), L[i, k-1] = local TE of
+        window i using k source lags. Column means equal the usual TE(k)
+        profile; differences along k localize each lag's contribution in time.
+        """
+        K = self._K if max_k is None else max_k
+        return np.stack(
+            [self.local_estimate(mc_iters=mc_iters, k=k, l=l, **kwargs)
+             for k in range(1, K + 1)],
+            axis=1,
+        )
 
 
 def transfer_entropy(
