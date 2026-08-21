@@ -17,8 +17,6 @@ Implemented:
   npeet   k-nearest-neighbour conditional mutual information (Kraskov/Frenzel-
           Pompe), via the NPEET package of Steeg and Galstyan (2013), the
           "Npeet" baseline of the TENDE paper.
-  agm     AGM-TE (Kornai et al., 2025): two competing neural probabilistic
-          forecasters, TE from their negative log-likelihood difference.
 
 TREET and MINE are not wrapped here (TREET needs its own transformer repo;
 MINE needs a separate CMI implementation) — see README.
@@ -84,6 +82,48 @@ def var_select_lag(source, target, max_k: int = 5, l: int = 1,
     return int(np.argmin(scores)) + 1, scores
 
 
+def ols_select_lags(source, target, max_k: int = 6, l: int = 3,
+                    alpha: float = 0.05) -> tuple[list[int], np.ndarray]:
+    """Select the causal source lags by t-tests in ONE least-squares fit.
+
+    Regress the target on a constant, its own l lags, and EVERY source lag
+    1..max_k at once, then keep the lags whose coefficient is significant
+    under a Bonferroni correction over all source coefficients tested.
+
+    This is the strongest cheap baseline for lag identification, and a
+    deliberately harder one than `var_select_lag` (which picks a lag ORDER by
+    BIC) or than running `detect_lags` over a VAR TE matrix: it sees all lags
+    simultaneously, so a genuine delay is not masked by the ones before it,
+    and with multivariate series it takes the most significant source and
+    target dimension for each lag.
+
+    It recovers the planted delay on every mean-coupled system in the
+    registry, which is why the mean-blind systems (`lag_sq_m20`,
+    `lag_vol_m20`) exist — see SUMMARY §5.2. Returns (lags, per_lag_max_|t|).
+    """
+    from scipy import stats
+
+    Y, X, Z = _flat_windows(source, target, max_k, l)
+    n, n_src = len(Y), X.shape[1] // max_k
+    design = np.concatenate([np.ones((n, 1)), Z, X], axis=1)
+    n_nuis = 1 + Z.shape[1]                       # constant + target's own past
+    xtx_inv = np.linalg.pinv(design.T @ design)
+    dof = max(n - design.shape[1], 1)
+
+    tmax = np.zeros((Y.shape[1], max_k * n_src))
+    for col in range(Y.shape[1]):                 # strongest target dimension
+        beta, *_ = np.linalg.lstsq(design, Y[:, col], rcond=None)
+        resid = Y[:, col] - design @ beta
+        se = np.sqrt(resid @ resid / dof * np.diag(xtx_inv))
+        tmax[col] = np.abs(beta[n_nuis:] / np.maximum(se[n_nuis:], 1e-300))
+
+    # lag-major layout: lag j owns columns [(j-1)*n_src : j*n_src]
+    per_lag = tmax.max(axis=0).reshape(max_k, n_src).max(axis=1)
+    n_tests = max_k * n_src * Y.shape[1]
+    crit = stats.t.ppf(1.0 - alpha / (2.0 * n_tests), dof)
+    return [int(j) + 1 for j in np.flatnonzero(per_lag > crit)], per_lag
+
+
 # ---------------------------------------------------------------------------
 # NPEET: kNN conditional mutual information
 # ---------------------------------------------------------------------------
@@ -98,53 +138,10 @@ def npeet_estimate(source, target, k: int = 1, l: int = 1,
     return float(bits) * np.log(2.0)
 
 
-# ---------------------------------------------------------------------------
-# AGM-TE
-# ---------------------------------------------------------------------------
-
-def agm_estimate(source, target, k: int = 1, l: int = 1,
-                 epochs: int = 1000, hidden_size: int = 16, num_layers: int = 2,
-                 lr: float = 0.01, device: str | None = None, **kwargs) -> float:
-    """AGM-TE with the demo's default model/training parameters.
-
-    Note AGM's public API conditions on a single lag of the target's past, so
-    k and l are accepted for interface compatibility but only k = l = 1 is
-    faithful; other values fall back to AGM's own internal windowing.
-    """
-    import contextlib
-    import io
-    import os
-
-    import torch
-    from agm_te.dataset import DataSet
-    from agm_te.estimate import agm_estimate_TE
-
-    if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    src = np.asarray(source, float)
-    tgt = np.asarray(target, float)
-    src = src[:, None] if src.ndim == 1 else src
-    tgt = tgt[:, None] if tgt.ndim == 1 else tgt
-
-    data = DataSet({"X": [src], "Y": [tgt]})
-    model_params = dict(
-        obs_model_type="gaussian", dyn_model_type="MLPTanh",
-        hidden_size=hidden_size, num_layers=num_layers,
-        compute_device=torch.device(device),
-    )
-    train_params = dict(batch_size=1, epochs=epochs, optimize="sgd",
-                        learning_rate=lr)
-    # AGM prints a progress line per epoch; keep benchmark logs readable
-    with contextlib.redirect_stdout(io.StringIO()):
-        _, _, te = agm_estimate_TE(data, model_params, train_params,
-                                   var_from="X", var_to="Y")
-    return float(te)
-
 
 ESTIMATORS = {
     "var": var_estimate,
-    "npeet": npeet_estimate,
-    "agm": agm_estimate,
+    "npeet": npeet_estimate
 }
 
 
