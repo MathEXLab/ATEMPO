@@ -248,3 +248,58 @@ def characterize(M_xy: np.ndarray, M_yx: np.ndarray | None = None,
     if M_gt is not None:
         out.update({f"acc_{k}": v for k, v in accuracy(M_xy, M_gt).items()})
     return out
+
+
+def shift_equivariance(shifts, detected_lags) -> dict:
+    """How does a direction's detected lag respond to a CONTROLLED shift?
+
+    A stronger direction test than comparing TE magnitudes across directions.
+    Apply a known shift s to one of the two series, re-detect the lag in a
+    given direction, and regress the detected lag on s. The SLOPE identifies
+    what kind of relation that direction holds:
+
+        slope ~ +1   a genuine lagged relation that the shift moves forward:
+                     the shift acts ON this direction's source
+        slope ~ -1   a genuine lagged relation in the opposite sense -- the
+                     same shift moves it the other way. This is what a real
+                     feedback direction looks like, NOT a null
+        slope ~  0   no positive-lag structure for the shift to move. Either
+                     the direction is spurious (shared autocorrelation, or the
+                     in-sample floor of the estimator), or the relation is
+                     contemporaneous/anticipatory and therefore outside what
+                     TE can represent, since TE only sees the source's past
+
+    Why this beats directional asymmetry (`directional_asymmetry`): that
+    statistic compares TE(X->Y) against TE(Y->X), so it is confounded whenever
+    the two series have different marginals or self-predictability -- the two
+    directions then sit on different in-sample floors and the comparison
+    measures the floors, not the coupling. This compares each direction
+    against ITSELF across a manipulation, so the floor is held fixed and
+    cancels. It also needs no analytic ground truth in either direction.
+
+    It is estimator-agnostic: it consumes detected lags, so it works for any
+    method that returns one.
+
+    Verified analytically on the bidirectional linear-Gaussian systems (x->y
+    at lag 2, y->x at lag 4): shifting x by s moves the forward peak to 2+s
+    and the reverse peak to 4-s, giving slopes +1 and -1 exactly.
+
+    shifts, detected_lags: matched sequences, one entry per shift applied.
+    Returns slope, intercept, Pearson r, and a categorical reading.
+    """
+    s = np.asarray(shifts, dtype=float)
+    k = np.asarray(detected_lags, dtype=float)
+    if len(s) != len(k) or len(s) < 2:
+        raise ValueError("need matched shifts and detected lags, at least 2")
+    if s.std() == 0:
+        raise ValueError("shifts must vary")
+    slope, intercept = np.polyfit(s, k, 1)
+    r = float(np.corrcoef(s, k)[0, 1]) if k.std() > 0 else 0.0
+    if abs(slope) < 0.3 or abs(r) < 0.5:
+        reading = "no representable lagged relation (spurious, or lag <= 0)"
+    elif slope > 0:
+        reading = "genuine lagged relation; the shift acts on this source"
+    else:
+        reading = "genuine lagged relation in the opposite sense (feedback)"
+    return dict(slope=float(slope), intercept=float(intercept), r=r,
+                reading=reading)

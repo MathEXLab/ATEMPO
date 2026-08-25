@@ -197,8 +197,13 @@ def forecast(args) -> None:
             add("all_lags", K, list(range(1, K + 1)), allmse, allp,
                 contains_true=True)
 
+            # oracle anchors on the LARGEST true lag: a window ending there
+            # and extending backwards can cover every planted delay once W is
+            # wide enough, which is the best a window of that width can do
+            k_true = max(true_lags)
             for W in widths_for(sysname, args):
                 for arm, start in (("win_detected", k_hat - W + 1),
+                                   ("win_oracle", k_true - W + 1),
                                    ("win_k1", 1)):
                     lags = window(start, W, K)
                     mse, p = run(lags)

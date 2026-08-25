@@ -3,6 +3,17 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .hypothesis/
+
+# Generated outputs. Regenerate with experiments/*.py -- see README.
+# Colleagues cloning this repo start with an empty results/ and must run the
+# benchmark before the notebooks will execute.
 results/
-# reference clone of the MINDE repo (has its own git history)
+
+# External repositories cloned for comparison/data. Each has its OWN .git, so
+# committing them would nest broken repos inside this one. Clone them yourself
+# (see README > External dependencies) rather than expecting them in the tree.
 minde/
+AGM-TE/
+MMTT-Bench/
+TE_datasim/
+causeme_python_example/
