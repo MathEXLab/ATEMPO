@@ -4,9 +4,8 @@ Score-based transfer entropy estimation, extended so that **one trained
 diffusion model answers TE(k, l) for a whole grid of lags** instead of a
 single pair.
 
-Implementation of [Galeano Muñoz et al., *TENDE: Transfer Entropy Neural
-Diffusion Estimation* (AISTATS 2026)](https://arxiv.org/abs/2510.14096), plus
-lag amortization — the extension the paper lists as future work.
+We implement transfer entropy estimation with lag amoritzation, an extension of the work of [Muñoz et al., *TENDE: Transfer Entropy Neural
+Diffusion Estimation* (AISTATS 2026)](https://arxiv.org/abs/2510.14096).
 
 ```python
 from tende import transfer_entropy_profile
@@ -27,17 +26,15 @@ case reproduces the paper and everything above it is the extension.
 | `experiments/run_on_your_data.py` | **start here for your own data** — detection + surrogate null |
 | `notebooks/` | `results.ipynb` — summaries and figures, reads the CSVs only |
 | `tests/` | unit + end-to-end tests (22, ~9 min on GPU) |
-| `archive/` | superseded pre-restructure work — nothing live depends on it |
 
 Inside `tende/`: `estimator` (the `TENDE` class and entry points), `network`
 (amortized score network), `sde` (variance-preserving SDE), `metrics` (matrix
 characterizations), `baselines` (competing estimators), `viz` (plot
 primitives).
 
-## Running it on your own data
+## Transfer Entropy estimation and lag detection on your own data
 
-This is the path most people want. You need two arrays of equal length sampled
-on the same clock; they can be 1-D or `(T, d)`.
+You need two arrays of equal length sampled on the same clock; they can be 1-D or `(T, d)`.
 
 ```bash
 python experiments/run_on_your_data.py --npz mydata.npz --src x --tgt y --max-k 10
@@ -45,8 +42,7 @@ python experiments/run_on_your_data.py --npz mydata.npz --src x --tgt y --max-k 
 
 That fits one amortized model, reads the whole `TE(k, l)` surface off it,
 reports the detected lag, and — importantly — **calibrates against a surrogate
-null** built by circularly shifting the source. Copy the script and edit it;
-it is a template, not a library.
+null** built by circularly shifting the source. Copy the script and edit it - this is only a template!
 
 The estimator itself is three lines:
 
@@ -61,19 +57,18 @@ lag = int(marginal_gains(M).mean(axis=1).argmax()) + 1           # detected lag
 Use **marginal gains**, not `M` itself: `TE(k)` is non-decreasing in `k`, so its
 argmax is meaningless — the gain `TE(k) − TE(k−1)` is what localizes the delay.
 
-### Things that will bite you
+### Things to note
 
-These are all measured on this repo's benchmarks, not guesses. The script warns
-about the first two automatically.
+These are all measured on this repo's benchmarks and provided as starting points.
 
 | | |
 |---|---|
-| **Length** | Detection needs **N ≳ 1500**. Below ~500 it fails no matter how strong the coupling — the constraint is fitting the score network, not the information in the window. There is no coupling×length trade-off that rescues a short series. |
-| **`max_k`** | Must exceed the delay you are hunting. If the detected lag comes back *equal to* `max_k`, that is the estimator saying "off the end of the grid" — raise it and re-run. |
-| **Dimension** | Source features scale as `max_k × d`. Detection degraded 1.00 → 0.75 → 0.33 as an embedding went 4 → 8 → 16 dims, because the null floor rises faster than the signal. A *downstream* model can use far more dimensions than the estimator can; do not assume one choice serves both. |
-| **Discrete data** | The estimator assumes continuous densities. Quantised or count data breaks it — add small dither and say that you did. |
+| **Length** | Detection needs **N ≳ 1500**. Below ~500 it fails even with strong coupling — the constraint is fitting the score network, not the information in the window. There is no coupling×length trade-off that enables accurate estimations on a short series. |
+| **`max_k`** | Must exceed the true delay. If the detected lag comes back *equal to* `max_k`, that is the estimator saying "off the end of the grid" — increase k and re-run. |
+| **Dimension** | Source features scale as `max_k × d`. Detection degraded 1.00 → 0.75 → 0.33 as an embedding went 4 → 8 → 16 dims, because the null floor rises faster than the signal. |
+| **Discrete data** | The estimator assumes continuous densities. Quantised or count data is not valid. |
 | **The null is not zero** | In-sample estimation manufactures TE on independent data. Always quote TE relative to a surrogate null for *your* pair at *your* length. `p` can never fall below `1/(1+n_surrogates)`, so use ≥19. |
-| **Under-training** | A cheap 60-epoch run once ranked the null *above* the true signal; at 400 the ordering was correct and decisive. Do not economise on epochs. |
+| **Under-training** | When we ran 60-epochs once it ranked the null *above* the true signal, however at 400 epochs the ordering was correct and decisive. Be careful of undertraining. |
 | **Direction** | `TE(X→Y)` vs `TE(Y→X)` is *not* a reliable direction test when the series differ in marginals or self-predictability — they sit on different floors and you end up comparing the floors. If you can shift one series by a known amount, use `tende.metrics.shift_equivariance`: whichever direction's detected lag *tracks* the shift is the one the shift acts on. |
 
 ### Adding a benchmark system
@@ -92,10 +87,9 @@ Everything downstream — benchmarks, analysis, notebooks — reads the registry
 so nothing else needs changing. For data with no ground truth, skip this and
 use `run_on_your_data.py`.
 
-## External dependencies
+## Reproducing the benchmark
 
-Four repositories are cloned beside this one for comparison data and are
-**deliberately not committed** (each carries its own `.git`):
+Two repositories are cloned to provided datasets and baselines for comparison, if you want to re-run these results please clone:
 
 | Clone | Used by | Needed for |
 |---|---|---|
@@ -112,14 +106,7 @@ uv sync --extra analysis       # forecasting arms, baselines (sklearn, pandas)
 uv sync --extra text           # MMTT-Bench text encoders
 ```
 
-`results/` is git-ignored, so a fresh clone starts empty and the notebooks
-will not run until you regenerate the CSVs — see below.
-
-## Reproducing the benchmark
-
 ```bash
-uv sync --extra dev
-
 # 1. produce the matrices (GPU; shards over whichever GPUs are free, resumable)
 python experiments/run_benchmark.py --out results/bench
 
@@ -157,7 +144,7 @@ be scored cell by cell:
   planted delays (one, two, and with redundant noise dimensions)
 - `lag_nonlin_m3`, `lag_nonlin_m3_d4` — delayed threshold system; nonlinear, so
   linear estimators fail on it
-- `flat_linear`, `flat_joint` — the TENDE paper's own systems via
+- `flat_linear`, `flat_joint` — Munoz et. al's own systems via
   [te_datasim](https://github.com/dkornai/TE_datasim); Markov-1, and the (1,1)
   cell reproduces the published 0.1276 / 0.4152
 - `neural_null` — te_datasim spiking simulator on a known-zero direction, i.e.
@@ -178,14 +165,19 @@ validated against analytic truth:
 - **self-consistency diagnostics** — monotonicity in k, rank-1 structure,
   negativity: properties the true matrix must satisfy, so violations bound
   estimation error *without ground truth*
-- **directional asymmetry** — TE_{x→y} − TE_{y→x} as a matrix; direction and
+<!-- - **directional asymmetry** — TE_{x→y} − TE_{y→x} as a matrix; direction and
   the lag at which net flow appears
 - **conditioning sensitivity** — ∂TE/∂l, a confound diagnostic: a steep decline
   means the apparent transfer is largely target autocorrelation
-- **significance masks** — per-cell surrogate p-values
+- **significance masks** — per-cell surrogate p-values -->
+- **Shift-equivariance** - shift one series by a known amount and see whether the detected lag follows — slope +1 identifies the direction the shift acts on, 0 means nothing there to move.
 
 ## Tests
 
 ```bash
 python -m pytest tests/ -q     # 22 tests, ~9 min (GPU)
 ```
+
+
+# References
+Munoz, Simon Pedro Galeano, et al. "TENDE: Transfer entropy neural diffusion estimation." arXiv preprint arXiv:2510.14096 (2025).
