@@ -99,6 +99,10 @@ class TENDE:
         beta_max: float = 20.0,
         device: str | torch.device | None = None,
         seed: int | None = None,
+        # Added: condition on SERIES time so one fit represents TE(k, l, t).
+        # See network.ScoreNet -- t gets the diffusion-time conditioning path.
+        series_time: bool = False,
+        series_scale: float = 100.0,
     ):
         if approach not in ("conditional", "joint"):
             raise ValueError("approach must be 'conditional' or 'joint'")
@@ -119,6 +123,8 @@ class TENDE:
             device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
         )
         self.seed = seed
+        self.series_time = series_time
+        self.series_scale = series_scale
         self.net: ScoreNet | None = None
         self.ema: _EMA | None = None
         self._data: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None
@@ -205,6 +211,7 @@ class TENDE:
     def fit(
         self, Y: np.ndarray, X: np.ndarray, Z: np.ndarray,
         k: int = 1, l: int = 1, verbose: bool = False,
+        t_series: np.ndarray | None = None,
     ) -> "TENDE":
         """Train the amortized score network on (Y, X, Z) triplets.
 
@@ -229,6 +236,16 @@ class TENDE:
         Xt = self._fit_standardize("X", X)
         Zt = self._fit_standardize("Z", Z)
         self._data = (Yt, Xt, Zt)
+        # Series time: where each window sits in the recording, in [0, 1].
+        # Defaults to the window's own index, which is the natural choice when
+        # windows come from one contiguous series.
+        if self.series_time:
+            ts = (np.arange(len(Y), dtype=np.float32) / max(len(Y) - 1, 1)
+                  if t_series is None else np.asarray(t_series, np.float32))
+            self._t_series = torch.tensor(ts, dtype=torch.float32,
+                                          device=self.device)
+        else:
+            self._t_series = None
 
         # Added to incorporate per-lag block sizes and the (k, l) score task
         # table to enable variable (k, l)
@@ -263,6 +280,9 @@ class TENDE:
             Yt.shape[1], Xt.shape[1], Zt.shape[1],
             hidden=hidden, n_blocks=self.n_blocks, time_dim=self.time_dim,
             enc_dim=1 + k + l,
+            # Added: condition on series time so one fit gives TE(k, l, t)
+            series_time=self.series_time,
+            series_scale=self.series_scale,
         ).to(self.device)
         self.ema = _EMA(self.net, self.ema_decay)
         opt = torch.optim.Adam(self.net.parameters(), lr=self.lr)
@@ -282,7 +302,8 @@ class TENDE:
                 y_t = self.sde.diffuse(y, t, eps)
                 enc, x_mask, z_mask = self._encodings(b)
 
-                eps_hat = self.net(y_t, x * x_mask, z * z_mask, t, enc)
+                ts = self._t_series[idx] if self._t_series is not None else None
+                eps_hat = self.net(y_t, x * x_mask, z * z_mask, t, enc, ts)
                 loss = ((eps - eps_hat) ** 2).sum(dim=1).mean()
 
                 opt.zero_grad(set_to_none=True)
@@ -316,7 +337,7 @@ class TENDE:
 
     # Added (k, l) query arguments to incorporate lag selection at estimation
     # time to enable variable (k, l)
-    def _scores(self, y_t, x, z, t, k, l):
+    def _scores(self, y_t, x, z, t, k, l, t_series=None):
         """Noise predictions for the encodings required by the estimator at
         the queried lag pair: (k, l), its source-marginalized counterpart
         (0, l), and for the joint approach the marginal (0, 0)."""
@@ -328,7 +349,8 @@ class TENDE:
                 build_lag_encoding(kk, ll, self._K, self._L), device=self.device
             )
             x_mask, z_mask = self._input_masks(enc)
-            return net(y_t, x * x_mask, z * z_mask, t, enc.expand(b, -1))
+            return net(y_t, x * x_mask, z * z_mask, t, enc.expand(b, -1),
+                       t_series)
 
         eps_xz = run(k, l)
         eps_z = run(0, l)
@@ -342,6 +364,7 @@ class TENDE:
     def estimate(
         self, mc_iters: int = 10, batch_size: int = 4096,
         k: int | None = None, l: int | None = None,
+        window: tuple[int, int] | None = None, at_time: float | None = None,
     ) -> float:
         """Monte Carlo estimate of I(Y; X_{1:k} | Z_{1:l}) in nats over the
         fitted data; k, l default to the training maxima (K, L).
@@ -358,7 +381,21 @@ class TENDE:
             raise ValueError(f"queried lags ({k}, {l}) outside trained range "
                              f"(1..{self._K}, 1..{self._L})")
         Yt, Xt, Zt = self._data
+        # TE(k, l, t) is a property of the conditional distribution AT time t,
+        # so the integrand is averaged over windows LOCAL to t while the
+        # network is told which t. Parameters are shared across the recording;
+        # the expectation is not. `window` selects those rows, `at_time` is the
+        # value fed to the series-time embedding (defaults to the window's
+        # midpoint, which is what you want when the two agree).
+        if window is not None:
+            lo, hi = window
+            Yt, Xt, Zt = Yt[lo:hi], Xt[lo:hi], Zt[lo:hi]
+            if at_time is None and self._t_series is not None:
+                at_time = float(self._t_series[lo:hi].mean().item())
         n = len(Yt)
+        ts_val = None
+        if self.series_time and at_time is not None:
+            ts_val = torch.full((1,), float(at_time), device=self.device)
         z_is = self.sde.importance_normalizer
 
         total, count = 0.0, 0
@@ -376,7 +413,8 @@ class TENDE:
                 # Original Implementation - Now not needed
                 # eps_xz, eps_z, eps_m = self._scores(y_t, x, z, t)
                 # Added (k, l) to incorporate lag-pair queries to enable variable (k, l)
-                eps_xz, eps_z, eps_m = self._scores(y_t, x, z, t, k, l)
+                ts_b = ts_val.expand(b) if ts_val is not None else None
+                eps_xz, eps_z, eps_m = self._scores(y_t, x, z, t, k, l, ts_b)
 
                 if self.estimator == 1:
                     if self.approach == "conditional":  # Eq. (15), TENDE-c
@@ -421,7 +459,21 @@ class TENDE:
         k = self._K if k is None else k
         l = self._L if l is None else l
         Yt, Xt, Zt = self._data
+        # TE(k, l, t) is a property of the conditional distribution AT time t,
+        # so the integrand is averaged over windows LOCAL to t while the
+        # network is told which t. Parameters are shared across the recording;
+        # the expectation is not. `window` selects those rows, `at_time` is the
+        # value fed to the series-time embedding (defaults to the window's
+        # midpoint, which is what you want when the two agree).
+        if window is not None:
+            lo, hi = window
+            Yt, Xt, Zt = Yt[lo:hi], Xt[lo:hi], Zt[lo:hi]
+            if at_time is None and self._t_series is not None:
+                at_time = float(self._t_series[lo:hi].mean().item())
         n = len(Yt)
+        ts_val = None
+        if self.series_time and at_time is not None:
+            ts_val = torch.full((1,), float(at_time), device=self.device)
         z_is = self.sde.importance_normalizer
         acc = torch.zeros(n, device=self.device)
         for _ in range(mc_iters):
@@ -511,3 +563,41 @@ def transfer_entropy_profile(
         for ll in range(1, max_l + 1):
             te[kk - 1, ll - 1] = model.estimate(mc_iters=mc_iters, k=kk, l=ll)
     return te
+
+
+def transfer_entropy_over_time(
+    source, target, max_k: int = 6, max_l: int = 3, n_windows: int = 8,
+    epochs: int = 400, seed: int | None = 0, **kwargs,
+):
+    """ONE fit that yields TE(k, l) at several points in time: TE(k, l, t).
+
+    The delay-tracking counterpart of `transfer_entropy_profile`. SUMMARY §4.7
+    found that a single globally-trained model reports one POOLED delay and
+    cannot track a varying one, while refitting per window can — but §4.14 then
+    hit the bind that short windows fall below the detection floor of §4.8.
+
+    Conditioning the score network on series time is the way out: one model,
+    so every window borrows FITTING strength from the others, while the time
+    input keeps their conditional distributions distinct. The expectation
+    defining each window's TE still uses only that window's data.
+
+    Returns (M, centres) with M[w] the (max_k, max_l) matrix for window w and
+    centres[w] its midpoint index in the original series.
+    """
+    import numpy as np
+
+    Y, X, Z = build_te_windows(source, target, k=max_k, l=max_l)
+    model = TENDE(epochs=epochs, seed=seed, series_time=True, **kwargs)
+    model.fit(Y, X, Z, k=max_k, l=max_l)
+
+    n = len(Y)
+    edges = np.linspace(0, n, n_windows + 1).astype(int)
+    mats, centres = [], []
+    for w in range(n_windows):
+        lo, hi = int(edges[w]), int(edges[w + 1])
+        M = np.array([[model.estimate(k=k, l=l, window=(lo, hi))
+                       for l in range(1, max_l + 1)]
+                      for k in range(1, max_k + 1)])
+        mats.append(M)
+        centres.append((lo + hi) // 2)
+    return np.stack(mats), np.array(centres)

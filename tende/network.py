@@ -24,16 +24,25 @@ from torch import nn
 
 
 class SinusoidalTimeEmbedding(nn.Module):
-    def __init__(self, dim: int):
+    """Sinusoidal features for a scalar in [0, 1].
+
+    `scale` sets the frequency range. The default 1000 is tuned for DIFFUSION
+    time over a fixed SDE schedule. Series time (position in the recording) is
+    a different quantity: the variation of interest may occupy a few percent of
+    the record, so it gets its own scale rather than reusing this one.
+    """
+
+    def __init__(self, dim: int, scale: float = 1000.0):
         super().__init__()
         self.dim = dim
+        self.scale = scale
 
     def forward(self, t: torch.Tensor) -> torch.Tensor:
         half = self.dim // 2
         freqs = torch.exp(
             -math.log(10000.0) * torch.arange(half, device=t.device, dtype=t.dtype) / (half - 1)
         )
-        args = t[:, None] * freqs[None, :] * 1000.0
+        args = t[:, None] * freqs[None, :] * self.scale
         return torch.cat([torch.sin(args), torch.cos(args)], dim=-1)
 
 
@@ -68,6 +77,10 @@ class ScoreNet(nn.Module):
         time_dim: int = 128,
         groups: int = 8,
         enc_dim: int = 3,  # Added to incorporate the per-lag role encoding (1 + K + L slots) to enable variable (k, l)
+        # Added to incorporate SERIES time (position in the recording) so one
+        # model represents TE(k, l, t). This is NOT the diffusion time.
+        series_time: bool = False,
+        series_scale: float = 100.0,
     ):
         super().__init__()
         self.dim_y, self.dim_x, self.dim_z = dim_y, dim_x, dim_z
@@ -83,6 +96,19 @@ class ScoreNet(nn.Module):
             nn.GELU(),
             nn.Linear(time_dim, time_dim),
         )
+        # Series time gets the SAME conditioning path as diffusion time --
+        # a sinusoidal embedding that modulates every residual block. Appending
+        # it to `enc` instead would drop one continuous scalar into the weak
+        # input-concatenation path beside K+L+1 mask slots, where the network
+        # can and would learn to ignore it (the pooling failure of SUMMARY 5.1).
+        self.series_time = series_time
+        if series_time:
+            self.series_embed = nn.Sequential(
+                SinusoidalTimeEmbedding(time_dim, scale=series_scale),
+                nn.Linear(time_dim, time_dim),
+                nn.GELU(),
+                nn.Linear(time_dim, time_dim),
+            )
         self.in_proj = nn.Linear(in_dim, hidden)
         self.down = nn.ModuleList(
             [ResidualBlock(hidden, time_dim, groups) for _ in range(n_blocks)]
@@ -107,14 +133,21 @@ class ScoreNet(nn.Module):
         z: torch.Tensor,
         t: torch.Tensor,
         enc: torch.Tensor,
+        t_series: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Predict the noise on Y.
 
         y: (B, dim_y) diffused target; x: (B, dim_x), z: (B, dim_z) clean
-        conditioning inputs (already zeroed if marginalized); t: (B,);
-        enc: (B, 3) role encoding.
+        conditioning inputs (already zeroed if marginalized); t: (B,) DIFFUSION
+        time; enc: (B, enc_dim) role encoding; t_series: (B,) optional position
+        in the recording, normalised to [0, 1].
         """
         temb = self.time_embed(t)
+        if self.series_time and t_series is not None:
+            # summing the two embeddings before the scale-shift is the standard
+            # way to superpose conditioning signals (as positional + class
+            # embeddings are combined); both then modulate every block
+            temb = temb + self.series_embed(t_series)
         h = self.in_proj(torch.cat([y, x, z, enc], dim=-1))
         skips = []
         for block in self.down:

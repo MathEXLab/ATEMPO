@@ -1,0 +1,143 @@
+"""How short can the windows get before each method loses the moving lag?
+
+The time-varying benchmark (SUMMARY §4.16c) used 1000-sample windows, where
+independent per-window refitting works fine and the time axis is a net cost.
+The time axis was built for the regime where refitting FAILS -- §4.14's Santa
+Fe bind, where the analysis wanted 500-sample windows that sit below the
+detection floor of §4.8. This shrinks the windows until each method breaks.
+
+    tende-timeaxis   ONE fit on the whole series, evaluated at every window
+                     count. Windows share fitting strength; only the
+                     expectation is local.
+    everything else  one refit PER WINDOW -- the only route available without
+                     time conditioning. Cost grows as windows shrink, and each
+                     fit sees fewer samples.
+
+System: the delay-2 -> delay-5 switch, so the truth is unambiguous per window.
+
+    python experiments/window_breakdown.py --methods var npeet --windows 8 16 32
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tende_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
+
+N, C, BY = 8000, 0.5, 0.4
+
+
+def build(seed=0, system="switch"):
+    """(src, tgt) for a delay that switches 2 -> 5 at the midpoint.
+
+    `switch`     lagged linear Gaussian. VAR's exact model class, so VAR is
+                 unbeatable at any window length -- useful as a ceiling, useless
+                 as a comparator.
+    `switch_sq`  MEAN-BLIND squared coupling, y_t <- (x_{t-m}^2 - 1). The linear
+                 correlation at the true lag is ~0, so VAR returns ~0 and cannot
+                 rank the lags at all (SUMMARY §4.11). This is the version where
+                 the comparison is actually informative.
+    """
+    if system == "switch":
+        x1, y1 = lagged_linear_gaussian_system(N // 2, couplings={2: C}, by=BY, seed=seed)
+        x2, y2 = lagged_linear_gaussian_system(N // 2, couplings={5: C}, by=BY, seed=seed + 1)
+        return np.concatenate([y1, y2]), np.concatenate([x1, x2])
+
+    r = np.random.default_rng(seed)                     # switch_sq
+    burn, tot = 200, N + 200
+    x = r.normal(size=tot)
+    eps = r.normal(0.0, 0.3, tot)
+    y = np.zeros(tot)
+    for t in range(1, tot):
+        m = 2 if (t - burn) < N // 2 else 5
+        drive = 0.8 * (x[t - m] ** 2 - 1.0) if t - m >= 0 else 0.0
+        y[t] = 0.5 * y[t - 1] + drive + eps[t]
+    return x[burn:], y[burn:]
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--methods", nargs="+",
+                   default=["var", "npeet", "mine", "tende-perwindow"])
+    p.add_argument("--windows", type=int, nargs="+", default=[8, 16, 32, 64])
+    p.add_argument("--max-k", type=int, default=8)
+    p.add_argument("--max-l", type=int, default=2)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--system", default="switch", choices=["switch", "switch_sq"])
+    p.add_argument("--timeaxis", action="store_true",
+                   help="run the time-conditioned model: ONE fit, all window counts")
+    p.add_argument("--tag", default="")
+    p.add_argument("--out", type=Path, default=Path("results/window_breakdown"))
+    args = p.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    from tende.metrics import marginal_gains
+    src, tgt = build(args.seed, args.system)
+    truth = lambda c: 2 if c < N // 2 else 5
+    rows = []
+
+    if args.timeaxis:
+        # ONE fit for every window count -- that is the whole point
+        from tende.data import build_te_windows
+        from tende.estimator import TENDE
+        Y, X, Z = build_te_windows(src, tgt, k=args.max_k, l=args.max_l)
+        t0 = time.time()
+        model = TENDE(epochs=400, seed=args.seed, series_time=True)
+        model.fit(Y, X, Z, k=args.max_k, l=args.max_l)
+        fit_min = (time.time() - t0) / 60
+        print(f"  time-axis: 1 fit in {fit_min:.1f} min, reused for all "
+              f"window counts", flush=True)
+        for nw in args.windows:
+            edges = np.linspace(0, len(Y), nw + 1).astype(int)
+            hits, ks = 0, []
+            for w in range(nw):
+                lo, hi = int(edges[w]), int(edges[w + 1])
+                M = np.array([[model.estimate(k=k, l=l, window=(lo, hi))
+                               for l in range(1, args.max_l + 1)]
+                              for k in range(1, args.max_k + 1)])
+                k_hat = int(np.argmax(marginal_gains(M).mean(axis=1))) + 1
+                ks.append(k_hat); hits += (k_hat == truth((lo + hi) // 2))
+            rows.append(dict(system=args.system, method="tende-timeaxis", n_windows=nw,
+                             win_len=len(Y) // nw, correct=hits, total=nw,
+                             rate=hits / nw, n_fits=1, minutes=fit_min))
+            print(f"  tende-timeaxis  {nw:3d} windows ({len(Y)//nw:5d} samples) "
+                  f"{hits:3d}/{nw:<3d} = {hits/nw:.2f}", flush=True)
+    else:
+        from experiments.timevarying_baselines import detect_window
+        for meth in args.methods:
+            for nw in args.windows:
+                edges = np.linspace(0, len(src), nw + 1).astype(int)
+                t0, hits = time.time(), 0
+                for w in range(nw):
+                    lo, hi = int(edges[w]), int(edges[w + 1])
+                    if hi - lo <= args.max_k + args.max_l + 5:
+                        continue                       # window too short to window
+                    k_hat, _ = detect_window(meth, src[lo:hi], tgt[lo:hi],
+                                             args.max_k, args.max_l, args.seed)
+                    hits += (k_hat == truth((lo + hi) // 2))
+                mins = (time.time() - t0) / 60
+                rows.append(dict(system=args.system, method=meth, n_windows=nw,
+                                 win_len=len(src) // nw, correct=hits, total=nw,
+                                 rate=hits / nw, n_fits=nw, minutes=mins))
+                print(f"  {meth:16s} {nw:3d} windows ({len(src)//nw:5d} samples) "
+                      f"{hits:3d}/{nw:<3d} = {hits/nw:.2f}  ({mins:.1f} min, "
+                      f"{nw} refits)", flush=True)
+                with open(args.out / f"wb{args.tag}.csv", "w", newline="") as f:
+                    wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+                    wr.writeheader(); wr.writerows(rows)
+    with open(args.out / f"wb{args.tag}.csv", "w", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        wr.writeheader(); wr.writerows(rows)
+
+
+if __name__ == "__main__":
+    main()
