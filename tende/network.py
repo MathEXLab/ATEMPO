@@ -100,7 +100,7 @@ class ScoreNet(nn.Module):
         # a sinusoidal embedding that modulates every residual block. Appending
         # it to `enc` instead would drop one continuous scalar into the weak
         # input-concatenation path beside K+L+1 mask slots, where the network
-        # can and would learn to ignore it (the pooling failure of SUMMARY 5.1).
+        # can and would learn to ignore it
         self.series_time = series_time
         if series_time:
             self.series_embed = nn.Sequential(

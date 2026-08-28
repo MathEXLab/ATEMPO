@@ -51,15 +51,20 @@ def build(seed=0, system="switch"):
         x2, y2 = lagged_linear_gaussian_system(N // 2, couplings={5: C}, by=BY, seed=seed + 1)
         return np.concatenate([y1, y2]), np.concatenate([x1, x2])
 
-    r = np.random.default_rng(seed)                     # switch_sq
+    # `switch_sq`     c = 0.80 -> TE 0.9876  (STRONG; not comparable to the
+    #                 linear system, which sits at 0.1276)
+    # `switch_sq_wk`  c = 0.1191 -> TE 0.1276  (effect-size MATCHED to the
+    #                 linear system, so only linearity differs between them)
+    c_sq = 0.80 if system == "switch_sq" else 0.1191
+    r = np.random.default_rng(seed)
     burn, tot = 200, N + 200
     x = r.normal(size=tot)
     eps = r.normal(0.0, 0.3, tot)
     y = np.zeros(tot)
-    for t in range(1, tot):
-        m = 2 if (t - burn) < N // 2 else 5
-        drive = 0.8 * (x[t - m] ** 2 - 1.0) if t - m >= 0 else 0.0
-        y[t] = 0.5 * y[t - 1] + drive + eps[t]
+    for tt in range(1, tot):
+        m = 2 if (tt - burn) < N // 2 else 5
+        drive = c_sq * (x[tt - m] ** 2 - 1.0) if tt - m >= 0 else 0.0
+        y[tt] = 0.5 * y[tt - 1] + drive + eps[tt]
     return x[burn:], y[burn:]
 
 
@@ -72,7 +77,7 @@ def main() -> None:
     p.add_argument("--max-k", type=int, default=8)
     p.add_argument("--max-l", type=int, default=2)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--system", default="switch", choices=["switch", "switch_sq"])
+    p.add_argument("--system", default="switch", choices=["switch", "switch_sq", "switch_sq_wk"])
     p.add_argument("--timeaxis", action="store_true",
                    help="run the time-conditioned model: ONE fit, all window counts")
     p.add_argument("--tag", default="")
