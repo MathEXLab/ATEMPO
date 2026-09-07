@@ -11,7 +11,7 @@ from tempo_datasets import (
     linear_gaussian_system,
 )
 from tempo import (
-    TENDE,
+    TEMPO,
     VPSDE,
     build_te_windows,
     transfer_entropy,
