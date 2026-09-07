@@ -148,8 +148,8 @@ def align(emb, y, lag):
 
 def detect(args) -> None:
     """Stage 1 (GPU): plant each lag, run TENDE, record the detected lag."""
-    from tende import transfer_entropy_profile
-    from tende.metrics import marginal_gains
+    from tempo import transfer_entropy_profile
+    from tempo.metrics import marginal_gains
 
     y, texts, ts = load_series()
     print(f"series: {len(y)} steps, {len(np.unique(y))} distinct values "

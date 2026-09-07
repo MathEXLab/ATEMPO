@@ -10,7 +10,7 @@ reproduce the paper's ground truths exactly:
   joint process    (rho 0.9, lam 0.0):
       TE(X -> Y) = 0.4152   (Table 2)
 
-Note the parameter conventions differ from tende.data: here the linear
+Note the parameter conventions differ from tempo.data: here the linear
 Gaussian "lam" is the coupling strength, and the joint-process "lam" is the
 threshold in Eq. (20) with rho fixed at 0.9.
 

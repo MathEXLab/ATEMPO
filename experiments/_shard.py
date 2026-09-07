@@ -18,8 +18,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tende_datasets import get_system, ground_truth_matrix  # noqa: E402
-from tende import transfer_entropy, transfer_entropy_profile  # noqa: E402
+from tempo_datasets import get_system, ground_truth_matrix  # noqa: E402
+from tempo import transfer_entropy, transfer_entropy_profile  # noqa: E402
 
 
 def matrix_amortized(src, tgt, K, L, epochs, seed):
@@ -39,7 +39,7 @@ def matrix_fixed(src, tgt, K, L, epochs, seed):
 
 
 def matrix_baseline(method, src, tgt, K, L):
-    from tende.baselines import estimate
+    from tempo.baselines import estimate
 
     M = np.zeros((K, L))
     for k in range(1, K + 1):
@@ -51,11 +51,37 @@ def matrix_baseline(method, src, tgt, K, L):
     return M
 
 
+def matrix_timeaxis(src, tgt, K, L, epochs, seed, n_windows=8):
+    """ONE fit conditioned on series time, reported as a single K x L matrix.
+
+    The time axis yields TE(k, l, t); to stay comparable with the other arms
+    -- which produce one matrix for the whole record -- the per-window matrices
+    are AVERAGED over t. That average is the record-level TE, i.e. the same
+    estimand the others report, computed by a model allowed to know where in
+    the recording each sample sits.
+    """
+    import numpy as np
+    from tempo.data import build_te_windows
+    from tempo.estimator import TEMPO
+
+    Y, X, Z = build_te_windows(src, tgt, k=K, l=L)
+    model = TEMPO(epochs=epochs, seed=seed, series_time=True)
+    model.fit(Y, X, Z, k=K, l=L)
+    edges = np.linspace(0, len(Y), n_windows + 1).astype(int)
+    mats = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        mats.append([[model.estimate(k=k, l=l, window=(int(lo), int(hi)))
+                      for l in range(1, L + 1)] for k in range(1, K + 1)])
+    return np.mean(np.array(mats), axis=0)
+
+
 def build(method, src, tgt, args, seed):
     if method == "tende-amortized":
         return matrix_amortized(src, tgt, args.max_k, args.max_l, args.epochs, seed)
     if method == "tende-fixed":
         return matrix_fixed(src, tgt, args.max_k, args.max_l, args.epochs, seed)
+    if method == "tende-timeaxis":
+        return matrix_timeaxis(src, tgt, args.max_k, args.max_l, args.epochs, seed)
     return matrix_baseline(method, src, tgt, args.max_k, args.max_l)
 
 

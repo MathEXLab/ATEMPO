@@ -11,7 +11,7 @@ Each system is described by a spec giving
 so experiments never hard-code a system and every consumer (benchmarks,
 analysis, notebooks) sees identical data and identical ground truth.
 
-    from tende_datasets import get_system, SYSTEMS
+    from tempo_datasets import get_system, SYSTEMS
     src, tgt, gt, true_lags = get_system("lag_nonlin_m3", n=10_000, seed=0)
 """
 

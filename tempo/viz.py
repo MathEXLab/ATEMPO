@@ -5,7 +5,7 @@ the notebook stays readable. Colours come from a validated categorical
 palette (CVD-safe: worst adjacent pair dE 24.7; contrast >= 3:1 on the light
 surface), used in a fixed order and never cycled.
 
-    from tende.viz import matrix_panel, dumbbell, PALETTE
+    from tempo.viz import matrix_panel, dumbbell, PALETTE
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 
 # categorical slots, fixed order
-PALETTE = ["#2a78d6", "#008300", "#e87ba4", "#eda100", "#1baf7a", "#eb6834"]
+PALETTE = [ "#e87ba4",'#2ca02c','#d62728','#8c564b','#9467bd','#ff7f0e', '#1f77b4',]
 SEQUENTIAL = ["#fcfcfb", "#cde2fb", "#b7d3f6", "#9ec5f4", "#86b6ef", "#6da7ec",
               "#5598e7", "#3987e5", "#2a78d6", "#256abf", "#1c5cab", "#184f95",
               "#104281", "#0d366b"]

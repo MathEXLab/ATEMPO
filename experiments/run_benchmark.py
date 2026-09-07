@@ -44,12 +44,17 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 PYTHON = REPO / ".venv/bin/python"
 
-from tende_datasets import SYSTEMS  # noqa: E402
+from tempo_datasets import SYSTEMS  # noqa: E402
 
 ARMS = {
     "amortized": ["tende-amortized"],
     "fixed": ["tende-fixed"],
     "baselines": ["var", "npeet", "agm"],
+    # added later: the wider field from tempo/baselines.py. Kept as its own arm
+    # so it can be run WITHOUT redoing `fixed`, which is 95% of the bench cost
+    # (214.6 min per system-seed at K=6, against 0.4-0.9 min for these).
+    "baselines2": ["mine", "ccmi", "njee"],
+    "timeaxis": ["tende-timeaxis"],
 }
 
 

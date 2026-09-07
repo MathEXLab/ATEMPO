@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .hypothesis/
+archive/
 
 # Generated outputs. Regenerate with experiments/*.py -- see README.
 # Colleagues cloning this repo start with an empty results/ and must run the

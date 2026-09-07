@@ -3,7 +3,7 @@
 Reads every shard produced by run_benchmark.py and writes three tidy CSVs:
 
     records.csv      one row per (arm, system, method, seed, direction) with
-                     every characterization in tende.metrics
+                     every characterization in tempo.metrics
     summary.csv      the same, averaged over seeds
     properties.csv   estimate-vs-analytic comparison for the matrix
                      properties (lag spectrum, diagnostics, asymmetry,
@@ -29,8 +29,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tende_datasets import REGISTRY, reverse_ground_truth_matrix  # noqa: E402
-from tende.metrics import (  # noqa: E402
+from tempo_datasets import REGISTRY, reverse_ground_truth_matrix  # noqa: E402
+from tempo.metrics import (  # noqa: E402
     characterize,
     conditioning_sensitivity,
     diagnostics,

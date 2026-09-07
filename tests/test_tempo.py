@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from tende_datasets import (
+from tempo_datasets import (
     joint_ground_truth,
     joint_system,
     lagged_linear_gaussian_ground_truth,
@@ -10,14 +10,14 @@ from tende_datasets import (
     linear_gaussian_ground_truth,
     linear_gaussian_system,
 )
-from tende import (
+from tempo import (
     TENDE,
     VPSDE,
     build_te_windows,
     transfer_entropy,
     transfer_entropy_profile,
 )
-from tende.estimator import build_lag_encoding
+from tempo.estimator import build_lag_encoding
 
 
 class TestVPSDE:
@@ -181,7 +181,7 @@ class TestVariableLags:
     def test_estimate_rejects_lags_outside_trained_range(self):
         x, y = linear_gaussian_system(500, seed=0)
         Y, X, Z = build_te_windows(y, x, k=2, l=2)
-        model = TENDE(epochs=1, seed=0).fit(Y, X, Z, k=2, l=2)
+        model = TEMPO(epochs=1, seed=0).fit(Y, X, Z, k=2, l=2)
         with pytest.raises(ValueError):
             model.estimate(k=3, l=1)
 
@@ -200,8 +200,8 @@ class TestVariableLags:
 
 class TestNetwork:
     def test_zero_init_output(self):
-        model = TENDE(epochs=1)
-        from tende.network import ScoreNet
+        model = TEMPO(epochs=1)
+        from tempo.network import ScoreNet
 
         net = ScoreNet(1, 1, 1)
         y = torch.randn(8, 1)

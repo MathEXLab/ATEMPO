@@ -3,7 +3,7 @@
 Every system exposes an exact analytic ground truth for TE(k, l), so matrix
 estimates can be scored cell by cell rather than only at k = l = 1.
 
-    from tende_datasets import get_system, SYSTEMS, describe
+    from tempo_datasets import get_system, SYSTEMS, describe
     print(describe())
 """
 

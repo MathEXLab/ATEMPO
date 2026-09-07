@@ -65,6 +65,15 @@ def diagnostics(M: np.ndarray) -> dict:
     therefore attributable to estimation error and can be reported on real
     data where no ground truth exists.
     """
+    M = np.asarray(M, dtype=float)
+    # An estimator that fails outright returns a matrix of NaN (agm does this on
+    # every K=30 long-delay system). That is a result worth recording, but SVD
+    # raises LinAlgError on it, which would take the whole analysis pass down --
+    # so report the diagnostics as NaN and let the caller drop them.
+    if not np.isfinite(M).all():
+        return dict(monotonicity_violation=float("nan"), n_violations=-1,
+                    negativity=float("nan"), rank1_energy=float("nan"),
+                    sigma2_over_sigma1=float("nan"))
     dk = np.diff(M, axis=0)
     s = np.linalg.svd(M, compute_uv=False) if min(M.shape) > 1 else np.array([np.abs(M).max()])
     energy = float(np.square(s).sum())

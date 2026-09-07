@@ -31,7 +31,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tende_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
+from tempo_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
 
 N, BX, BY, C = 8000, 0.8, 0.4, 0.5
 BASELINES = ["var", "npeet", "mine", "ccmi", "njee"]
@@ -61,13 +61,21 @@ def make(system, seed=0):
 
 def detect_window(method, src, tgt, max_k, max_l, seed):
     """Detected lag in ONE window: argmax of the marginal gain over k."""
-    from tende import transfer_entropy_profile
-    from tende.baselines import estimate
-    from tende.metrics import marginal_gains
+    from tempo import transfer_entropy_profile
+    from tempo.baselines import estimate
+    from tempo.metrics import marginal_gains
 
     if method == "tende-perwindow":                       # amortized, no time axis
         M = transfer_entropy_profile(src, tgt, max_k=max_k, max_l=max_l,
                                      epochs=400, seed=seed)
+    elif method == "tende-fixed":
+        # the PUBLISHED method under the same constraint: one fit per (k, l)
+        # cell AND per window, so max_k*max_l fits on this window's rows alone.
+        # 16x the fits of tende-perwindow on exactly the same data.
+        from tempo import transfer_entropy
+        M = np.array([[transfer_entropy(src, tgt, k=k, l=l, epochs=400, seed=seed)
+                       for l in range(1, max_l + 1)]
+                      for k in range(1, max_k + 1)])
     else:                                                 # baseline: one fit per cell
         kw = dict(seed=seed) if method in ("mine", "ccmi", "njee") else {}
         M = np.array([[estimate(method, src, tgt, k=k, l=l, **kw)

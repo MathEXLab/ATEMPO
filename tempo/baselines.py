@@ -4,7 +4,7 @@ Every estimator here exposes
 
     estimate(source, target, k=1, l=1, **kwargs) -> float   # TE_{source->target}, nats
 
-matching ``tende.transfer_entropy``'s signature so benchmark harnesses can
+matching ``tempo.transfer_entropy``'s signature so benchmark harnesses can
 treat TENDE and its competitors interchangeably.
 
 Implemented:

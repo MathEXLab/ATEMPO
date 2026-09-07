@@ -30,7 +30,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tende_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
+from tempo_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
 
 N, C, BY = 8000, 0.5, 0.4
 
@@ -80,26 +80,35 @@ def main() -> None:
     p.add_argument("--system", default="switch", choices=["switch", "switch_sq", "switch_sq_wk"])
     p.add_argument("--timeaxis", action="store_true",
                    help="run the time-conditioned model: ONE fit, all window counts")
+    p.add_argument("--pooled", action="store_true",
+                   help="the ABLATION: the same single fit WITHOUT series_time, "
+                        "so the expectation is local but the density is pooled")
     p.add_argument("--tag", default="")
     p.add_argument("--out", type=Path, default=Path("results/window_breakdown"))
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    from tende.metrics import marginal_gains
+    from tempo.metrics import marginal_gains
     src, tgt = build(args.seed, args.system)
     truth = lambda c: 2 if c < N // 2 else 5
     rows = []
 
-    if args.timeaxis:
+    if args.pooled or args.timeaxis:
         # ONE fit for every window count -- that is the whole point
-        from tende.data import build_te_windows
-        from tende.estimator import TENDE
+        from tempo.data import build_te_windows
+        from tempo.estimator import TEMPO
         Y, X, Z = build_te_windows(src, tgt, k=args.max_k, l=args.max_l)
         t0 = time.time()
-        model = TENDE(epochs=400, seed=args.seed, series_time=True)
+        # --pooled is the ABLATION of --timeaxis: identical in every respect
+        # except series_time. One fit over the whole record, evaluated per
+        # window, but the network is never told WHERE in the record it is --
+        # so the expectation is local while the density is pooled.
+        _ta = bool(args.timeaxis)
+        _name = "tende-timeaxis" if _ta else "tende-amortized"
+        model = TEMPO(epochs=400, seed=args.seed, series_time=_ta)
         model.fit(Y, X, Z, k=args.max_k, l=args.max_l)
         fit_min = (time.time() - t0) / 60
-        print(f"  time-axis: 1 fit in {fit_min:.1f} min, reused for all "
+        print(f"  {_name}: 1 fit in {fit_min:.1f} min, reused for all "
               f"window counts", flush=True)
         for nw in args.windows:
             edges = np.linspace(0, len(Y), nw + 1).astype(int)
@@ -111,10 +120,10 @@ def main() -> None:
                               for k in range(1, args.max_k + 1)])
                 k_hat = int(np.argmax(marginal_gains(M).mean(axis=1))) + 1
                 ks.append(k_hat); hits += (k_hat == truth((lo + hi) // 2))
-            rows.append(dict(system=args.system, method="tende-timeaxis", n_windows=nw,
+            rows.append(dict(system=args.system, method=_name, n_windows=nw,
                              win_len=len(Y) // nw, correct=hits, total=nw,
                              rate=hits / nw, n_fits=1, minutes=fit_min))
-            print(f"  tende-timeaxis  {nw:3d} windows ({len(Y)//nw:5d} samples) "
+            print(f"  {_name:16s}{nw:3d} windows ({len(Y)//nw:5d} samples) "
                   f"{hits:3d}/{nw:<3d} = {hits/nw:.2f}", flush=True)
     else:
         from experiments.timevarying_baselines import detect_window

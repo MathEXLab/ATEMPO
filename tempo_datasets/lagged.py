@@ -1,7 +1,7 @@
 """Synthetic systems with known causal lags, for lag-identification tests.
 
 This module is our own extension — it does NOT modify or replace te_datasim
-(tende_datasets.external), which we keep verbatim for comparability with the paper and
+(tempo_datasets.external), which we keep verbatim for comparability with the paper and
 other estimators. The system generalizes the AGM-TE linear Gaussian benchmark
 by allowing the source to couple at arbitrary (possibly multiple) delays:
 

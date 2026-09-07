@@ -1,15 +1,32 @@
-# TENDE — transfer entropy over a matrix of lags
+# TEMPO — Transfer Entropy Model with Paired-lag Over-time
 
 Score-based transfer entropy estimation, extended so that **one trained
-diffusion model answers TE(k, l) for a whole grid of lags** instead of a
-single pair.
+diffusion model answers TE(k, l, t)** — a whole grid of lags, and every point in
+the recording — instead of a single pair at a single fixed time.
 
-We implement transfer entropy estimation with lag amoritzation, an extension of the work of [Muñoz et al., *TENDE: Transfer Entropy Neural
+Two axes are added to the query, and they are separable:
+
+| | one fit answers | |
+|---|---|---|
+| **TEMPO-lag** | every `(k, l)` on the grid | lag amortization |
+| **TEMPO-lag+time** | every `(k, l)` **at every `t`** | series-time conditioning |
+
+We implement transfer entropy estimation with lag amortization and series-time
+conditioning, an extension of [Muñoz et al., *TENDE: Transfer Entropy Neural
 Diffusion Estimation* (AISTATS 2026)](https://arxiv.org/abs/2510.14096).
 
+**On naming.** *TENDE* throughout refers to the published per-cell method; *TEMPO*
+is this extension. The package is `tempo`, the estimator class is `TEMPO`, and
+`TENDE` remains as a deprecated alias. Method strings stored in `results/*.csv`
+keep their original `tende-*` values — the notebook renames them for display
+only, so existing result files stay readable.
+
 ```python
-from tende import transfer_entropy_profile
-M = transfer_entropy_profile(source, target, max_k=6, max_l=3)   # (6, 3) matrix
+from tempo import transfer_entropy_profile, transfer_entropy_over_time
+
+M = transfer_entropy_profile(source, target, max_k=6, max_l=3)      # (6, 3)
+M_t, centres = transfer_entropy_over_time(source, target, max_k=6,  # (W, 6, 3)
+                                          max_l=3, n_windows=8)
 ```
 
 At `k = l = 1` the estimator is provably identical to the published method
@@ -20,17 +37,31 @@ case reproduces the paper and everything above it is the extension.
 
 | Path | What lives there |
 |---|---|
-| `tende/` | **the estimator** — training and evaluating TE matrices |
-| `tende_datasets/` | **data generation** — benchmark systems with analytic ground truth |
+| `tempo/` | **the estimator** — training and evaluating TE matrices |
+| `tempo_datasets/` | **data generation** — benchmark systems with analytic ground truth |
 | `experiments/` | scripts to run the benchmark and produce result CSVs |
 | `experiments/run_on_your_data.py` | **start here for your own data** — detection + surrogate null |
-| `notebooks/` | `results.ipynb` — summaries and figures, reads the CSVs only |
+| `notebooks/results.ipynb` | summaries and figures; reads the CSVs only, computes nothing |
+| `notebooks/datasets.ipynb` | the benchmark systems and their analytic ground truth |
+| `archive/` | superseded scripts and results, kept for provenance — **nothing current depends on them** |
 | `tests/` | unit + end-to-end tests (22, ~9 min on GPU) |
 
-Inside `tende/`: `estimator` (the `TENDE` class and entry points), `network`
-(amortized score network), `sde` (variance-preserving SDE), `metrics` (matrix
-characterizations), `baselines` (competing estimators), `viz` (plot
-primitives).
+Inside `tempo/`: `estimator` (the `TEMPO` class and entry points), `network`
+(amortized score network, with the series-time conditioning path), `sde`
+(variance-preserving SDE), `metrics` (matrix characterizations), `baselines`
+(competing estimators), `viz` (plot primitives).
+
+Inside `experiments/`, each script owns one `results/` directory:
+
+| script | writes | feeds |
+|---|---|---|
+| `run_benchmark.py` + `_shard.py` + `analyze.py` | `results/bench` | accuracy, cost, lag recovery |
+| `timevarying_baselines.py` | `results/timevarying` | a lag that switches / drifts / stays put |
+| `window_breakdown.py` | `results/window_breakdown` | the same, swept over window length |
+| `timevarying_forecast.py` | `results/tv_forecast` | does tracking a moving lag improve the forecast |
+| `mmtt-bench.py`, `mmtt_baselines.py` | `results/mmtt*` | planted text → time-series lag |
+| `s2s.py`, `s2s_sweep.py`, `s2s_timeaxis.py` | `results/s2s*`, `results/weekend` | real climate data |
+| `lag_to_forecast.py` | `results/lag_to_forecast` | detection quality → downstream MSE |
 
 ## Transfer Entropy estimation and lag detection on your own data
 
@@ -47,8 +78,8 @@ null** built by circularly shifting the source. Copy the script and edit it - th
 The estimator itself is three lines:
 
 ```python
-from tende import transfer_entropy_profile
-from tende.metrics import marginal_gains, detect_lags
+from tempo import transfer_entropy_profile
+from tempo.metrics import marginal_gains, detect_lags
 
 M = transfer_entropy_profile(source, target, max_k=10, max_l=3)  # (10, 3)
 lag = int(marginal_gains(M).mean(axis=1).argmax()) + 1           # detected lag
@@ -69,12 +100,12 @@ These are all measured on this repo's benchmarks and provided as starting points
 | **Discrete data** | The estimator assumes continuous densities. Quantised or count data is not valid. |
 | **The null is not zero** | In-sample estimation manufactures TE on independent data. Always quote TE relative to a surrogate null for *your* pair at *your* length. `p` can never fall below `1/(1+n_surrogates)`, so use ≥19. |
 | **Under-training** | When we ran 60-epochs once it ranked the null *above* the true signal, however at 400 epochs the ordering was correct and decisive. Be careful of undertraining. |
-| **Direction** | `TE(X→Y)` vs `TE(Y→X)` is *not* a reliable direction test when the series differ in marginals or self-predictability — they sit on different floors and you end up comparing the floors. If you can shift one series by a known amount, use `tende.metrics.shift_equivariance`: whichever direction's detected lag *tracks* the shift is the one the shift acts on. |
+| **Direction** | `TE(X→Y)` vs `TE(Y→X)` is *not* a reliable direction test when the series differ in marginals or self-predictability — they sit on different floors and you end up comparing the floors. If you can shift one series by a known amount, use `tempo.metrics.shift_equivariance`: whichever direction's detected lag *tracks* the shift is the one the shift acts on. |
 
 ### Adding a benchmark system
 
 Only needed if your system has **analytic ground truth** and you want it scored
-cell-by-cell against the estimate. Add an entry to `tende_datasets/registry.py`:
+cell-by-cell against the estimate. Add an entry to `tempo_datasets/registry.py`:
 
 ```python
 add("my_system", "one-line description", "linear", [3],   # name, desc, family, true lags
@@ -122,23 +153,29 @@ so they are compared on accuracy, on the structure they recover, and on cost:
 
 | arm | how the matrix is built | cost at K=6, L=3 |
 |---|---|---|
-| `amortized` (ours) | **1 fit** per direction | ~12 min |
-| `fixed` (published) | K·L fits per direction | ~3.5 h |
-| `baselines` | K·L plug-in estimates | seconds to minutes |
+| `amortized` (TEMPO-lag) | **1 fit** per direction | ~12 min |
+| `timeaxis` (TEMPO-lag+time) | **1 fit**, conditioned on series time | ~12 min |
+| `fixed` (TENDE, published) | K·L fits per direction | ~3.5 h |
+| `baselines` | `var`, `npeet`, `agm` — K·L plug-in estimates | seconds to minutes |
+| `baselines2` | `mine`, `ccmi`, `njee` | ~1 min |
 
 Useful flags: `--arms amortized baselines` (skip the expensive ablation),
 `--dry-run`, `--gpus 1 2`, `--seeds`, `--max-k/--max-l`.
 
+`fixed` is 95% of the total cost, and at `--max-k 30` it is not runnable at all
+(~17 h per system-seed), which is why the long-delay systems are reported for
+every arm except that one.
+
 ## Datasets
 
 ```python
-from tende_datasets import get_system, SYSTEMS, describe
+from tempo_datasets import get_system, SYSTEMS, describe
 print(describe())
 src, tgt, gt, true_lags = get_system("lag_nonlin_m3", n=10_000, seed=0)
 ```
 
-Eight systems, each with an **exact analytic TE(k, l)** so matrix estimates can
-be scored cell by cell:
+Nineteen systems, each with an **exact analytic TE(k, l)** so matrix estimates
+can be scored cell by cell. The ones the results lean on:
 
 - `lag_linear_m3`, `lag_linear_two`, `lag_linear_m3_d4` — linear Gaussian with
   planted delays (one, two, and with redundant noise dimensions)
@@ -147,15 +184,25 @@ be scored cell by cell:
 - `flat_linear`, `flat_joint` — Munoz et. al's own systems via
   [te_datasim](https://github.com/dkornai/TE_datasim); Markov-1, and the (1,1)
   cell reproduces the published 0.1276 / 0.4152
+- `lag_linear_m20` — delay 20, so a `max_k = 6` grid cannot contain it
+- `lag_multisource` — five AR candidate sources, only one causal: selection is
+  1-of-(5×K) rather than 1-of-K, the only synthetic system shaped like the real
+  ones
+- `lag_sq_m20`, `lag_vol_m20` — **mean-blind**: the coupling is through `x²` and
+  through volatility, so `Cov(y_t, x_{t-20}) = 0` and linear methods find
+  nothing. These are the systems that actually discriminate between estimators
 - `neural_null` — te_datasim spiking simulator on a known-zero direction, i.e.
   a whole matrix of true zeros as a false-positive test
 
-`tende_datasets` also holds the event/shock and drifting-delay generators used by the
-localization experiments.
+`tempo_datasets` also holds the event/shock generators (`events.py`) and the
+mean-blind constructions (`meanblind.py`). The switching and drifting delays used
+by the time-varying results are built inside `experiments/timevarying_baselines.py`
+and `experiments/window_breakdown.py` rather than in the registry, because their
+TE has no single `gt(k, l)` — it is a function of `t`.
 
 ## What the matrix buys you
 
-`tende.metrics` turns a TE(k, l) matrix into interpretable quantities, all
+`tempo.metrics` turns a TE(k, l) matrix into interpretable quantities, all
 validated against analytic truth:
 
 - **lag detection** — marginal gains ΔTE(k) = TE(k) − TE(k−1) pooled over `l`,
