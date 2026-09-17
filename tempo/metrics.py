@@ -9,7 +9,8 @@ Groups:
   self-consistency  diagnostics — properties the TRUE matrix must satisfy, so
                     violations bound estimation error WITHOUT ground truth
   direction         directional_asymmetry
-  accuracy          accuracy (vs an analytic ground-truth matrix)
+  accuracy          accuracy (vs an analytic ground-truth matrix), both
+                    whole-matrix and at the true-delay cell
 """
 
 from __future__ import annotations
@@ -26,7 +27,19 @@ def marginal_gains(M: np.ndarray) -> np.ndarray:
 def detect_lags(M: np.ndarray, tau: float = 0.25, floor: float = 0.01) -> list[int]:
     """Lags whose marginal gain (pooled over l) clears both a relative and an
     absolute threshold. Empty list = no lag detected, the correct answer when
-    the true delay lies outside the trained range."""
+    the true delay lies outside the trained range.
+
+    `floor` is in NATS, so it only means something for an estimator of TE in
+    nats. Applied to a quantity on another scale it silently turns "found the
+    lag, small magnitude" into "found nothing": the Liang flows are nats per
+    unit TIME and run ~10x smaller, and on 4 systems they put the peak on the
+    right lag yet fell under 0.01 and scored zero. Callers must pass
+    `floor=0.0` for anything in
+    `tempo.baselines.RELATIVE_DETECTION_ONLY`, which
+    `experiments/analyze.py` does. The cost of floor=0.0 is that the relative
+    rule alone decides, so "no lag" becomes unreachable for those methods --
+    read their false-positive behaviour off the NULL direction instead.
+    """
     dte = marginal_gains(M).mean(axis=1)
     if dte.size == 0 or dte.max() <= 0:
         return []
@@ -223,14 +236,44 @@ def directional_asymmetry(M_xy: np.ndarray, M_yx: np.ndarray) -> dict:
     )
 
 
-def accuracy(M: np.ndarray, M_gt: np.ndarray) -> dict:
-    """Matrix accuracy against an analytic ground-truth matrix."""
+def accuracy(M: np.ndarray, M_gt: np.ndarray,
+             true_lags: list[int] | None = None) -> dict:
+    """Matrix accuracy against an analytic ground-truth matrix.
+
+    `rmse`, `max_abs_error` and `mean_bias` are ABSOLUTE, in nats. That makes
+    them fine per system and misleading the moment they are averaged ACROSS
+    systems: true TE at the planted delay ranges from 0.11 (`lag_linear_m20`)
+    to 0.99 (`lag_sq_m20`) in this registry, a 9x spread, so a mean of RMSEs
+    is dominated by the high-TE systems no matter how the systems are
+    weighted. (RMSE is not, as an earlier version of this docstring claimed,
+    dominated by the near-zero k < k* rows -- it squares errors, so a miss at
+    the delay dominates the many small errors below it. `var` on `lag_sq_m20`
+    is exact on all 57 sub-delay cells and still scores RMSE 0.60.)
+
+    `relerr_true_lag` is the same error made scale-free, at the cell that
+    carries the signal: TE(k*, l=1) where k* is the DEEPEST planted delay, so
+    the whole planted structure is inside the source window and the ground
+    truth is the total transfer. For the single-delay systems (most of the
+    registry) k* is just the planted lag; for `lag_linear_two` and
+    `lag_linear_spread` it is the last of them. Being a ratio, it lets every
+    system carry equal weight in a pooled mean -- which is the only pooling
+    this project reports. NaN where the delay lies off the end of the grid.
+    """
     err = M - M_gt
-    return dict(
+    out = dict(
         rmse=float(np.sqrt(np.square(err).mean())),
         max_abs_error=float(np.abs(err).max()),
         mean_bias=float(err.mean()),
     )
+    if true_lags:
+        k = max(true_lags)
+        if k <= M.shape[0]:
+            est, truth = float(M[k - 1, 0]), float(M_gt[k - 1, 0])
+            out["te_at_true_lag"] = est
+            out["gt_at_true_lag"] = truth
+            out["relerr_true_lag"] = (100.0 * abs(est - truth) / abs(truth)
+                                      if abs(truth) > 1e-9 else float("nan"))
+    return out
 
 
 def characterize(M_xy: np.ndarray, M_yx: np.ndarray | None = None,
@@ -243,11 +286,20 @@ def characterize(M_xy: np.ndarray, M_yx: np.ndarray | None = None,
     out["detected_lags"] = detected
     if true_lags is not None:
         out["lag_exact_match"] = bool(detected == sorted(true_lags))
-        out["lag_top1_correct"] = bool(
-            detected and true_lags and detected[
-                int(np.argmax([marginal_gains(M_xy).mean(axis=1)[k - 1] for k in detected]))
-            ] == sorted(true_lags)[0]
-        )
+        # Top-1: is the STRONGEST detected lag a planted one? Membership, not
+        # equality with the first planted delay -- a per-lag method peaks at
+        # the STRONGEST delay while cumulative TE's marginal gain peaks at the
+        # FIRST, so scoring against `sorted(true_lags)[0]` marked a correct
+        # answer wrong on every multi-delay system. On `lag_linear_two`
+        # (delays 2 and 4) both `pcmi` and `liang` peak at 4 -- genuinely
+        # planted -- and used to score 0; `mine` and `ccmi` were hit too.
+        # Single-delay systems (most of the registry) are unaffected, and so
+        # is TEMPO, which resolves one clean lag either way.
+        gains = marginal_gains(M_xy).mean(axis=1)
+        peak = (detected[int(np.argmax([gains[k - 1] for k in detected]))]
+                if detected else None)
+        out["lag_peak"] = peak
+        out["lag_top1_correct"] = bool(peak is not None and peak in set(true_lags))
     out.update({f"spectrum_{k}": v for k, v in lag_spectrum(M_xy).items()})
     out.update({f"diag_{k}": v for k, v in diagnostics(M_xy).items()})
     out.update({f"cond_{k}": v for k, v in conditioning_sensitivity(M_xy).items()})
@@ -255,7 +307,8 @@ def characterize(M_xy: np.ndarray, M_yx: np.ndarray | None = None,
     if M_yx is not None:
         out.update({f"asym_{k}": v for k, v in directional_asymmetry(M_xy, M_yx).items()})
     if M_gt is not None:
-        out.update({f"acc_{k}": v for k, v in accuracy(M_xy, M_gt).items()})
+        out.update({f"acc_{k}": v
+                    for k, v in accuracy(M_xy, M_gt, true_lags).items()})
     return out
 
 
