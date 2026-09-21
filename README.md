@@ -49,8 +49,9 @@ Liang-Kleeman, DTW, plus random and the benchmark default where a forecaster is 
 
 ```bash
 uv venv && uv sync                                  # Python 3.12, torch < 2.9 (CUDA 12.8 driver)
-git clone <MMTT-Bench>  MMTT-Bench                  # text + time-series benchmark
-git clone <WEATHER-5K>  WEATHER-5K                  # benchmark code; put its data under WEATHER-5K/WEATHER-5K/
+git clone https://github.com/dkornai/TE_datasim.git
+git clone https://github.com/MathEXLab/MMTT-Bench.git                  # text + time-series benchmark
+git clone https://github.com/taohan10200/WEATHER-5K.git                 # benchmark code; put its data under WEATHER-5K/WEATHER-5K/
 uv run pytest tests -q                              # ~10 min on one GPU
 ```
 
