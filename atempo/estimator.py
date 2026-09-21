@@ -74,7 +74,7 @@ class _EMA:
             s.copy_(b)
 
 
-class TEMPO:
+class ATEMPO:
     """Transfer Entropy Neural Diffusion Estimator.
 
     Parameters largely follow Appendix D: VP-SDE with beta_min = 0.1,
@@ -206,13 +206,13 @@ class TEMPO:
         return enc, x_mask, z_mask
 
     # Original Implementation - Now not needed
-    # def fit(self, Y: np.ndarray, X: np.ndarray, Z: np.ndarray, verbose: bool = False) -> "TEMPO":
+    # def fit(self, Y: np.ndarray, X: np.ndarray, Z: np.ndarray, verbose: bool = False) -> "ATEMPO":
     # Added k, l parameters to incorporate the lag structure of X and Z to enable variable (k, l)
     def fit(
         self, Y: np.ndarray, X: np.ndarray, Z: np.ndarray,
         k: int = 1, l: int = 1, verbose: bool = False,
         t_series: np.ndarray | None = None,
-    ) -> "TEMPO":
+    ) -> "ATEMPO":
         """Train the amortized score network on (Y, X, Z) triplets.
 
         Y: (N, Ny) future target; X: (N, Dx) source past; Z: (N, Dz) target
@@ -525,7 +525,7 @@ def transfer_entropy(
     to the TENDE constructor. For the opposite direction, swap the arguments.
     """
     Y, X, Z = build_te_windows(source, target, k=k, l=l)
-    model = TEMPO(approach=approach, estimator=estimator, **kwargs)
+    model = ATEMPO(approach=approach, estimator=estimator, **kwargs)
     # Original Implementation - Now not needed
     # model.fit(Y, X, Z, verbose=verbose)
     # Added k, l to incorporate the lag structure to enable variable (k, l)
@@ -556,7 +556,7 @@ def transfer_entropy_profile(
     larger grids may need more ``epochs`` for the same per-task accuracy.
     """
     Y, X, Z = build_te_windows(source, target, k=max_k, l=max_l)
-    model = TEMPO(approach=approach, estimator=estimator, **kwargs)
+    model = ATEMPO(approach=approach, estimator=estimator, **kwargs)
     model.fit(Y, X, Z, k=max_k, l=max_l, verbose=verbose)
     te = np.zeros((max_k, max_l))
     for kk in range(1, max_k + 1):
@@ -587,7 +587,7 @@ def transfer_entropy_over_time(
     import numpy as np
 
     Y, X, Z = build_te_windows(source, target, k=max_k, l=max_l)
-    model = TEMPO(epochs=epochs, seed=seed, series_time=True, **kwargs)
+    model = ATEMPO(epochs=epochs, seed=seed, series_time=True, **kwargs)
     model.fit(Y, X, Z, k=max_k, l=max_l)
 
     n = len(Y)
@@ -604,4 +604,4 @@ def transfer_entropy_over_time(
 
 
 # Back-compat: the class was called TENDE before the method was named.
-TENDE = TEMPO
+TENDE = ATEMPO

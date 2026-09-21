@@ -35,7 +35,7 @@ def detect_lags(M: np.ndarray, tau: float = 0.25, floor: float = 0.01) -> list[i
     unit TIME and run ~10x smaller, and on 4 systems they put the peak on the
     right lag yet fell under 0.01 and scored zero. Callers must pass
     `floor=0.0` for anything in
-    `tempo.baselines.RELATIVE_DETECTION_ONLY`, which
+    `atempo.baselines.RELATIVE_DETECTION_ONLY`, which
     `experiments/analyze.py` does. The cost of floor=0.0 is that the relative
     rule alone decides, so "no lag" becomes unreachable for those methods --
     read their false-positive behaviour off the NULL direction instead.
@@ -97,59 +97,6 @@ def diagnostics(M: np.ndarray) -> dict:
         rank1_energy=float(s[0] ** 2 / energy) if energy > 0 else float("nan"),
         sigma2_over_sigma1=float(s[1] / s[0]) if len(s) > 1 and s[0] > 0 else 0.0,
     )
-
-
-def conditioning_sensitivity(M: np.ndarray) -> dict:
-    """How much apparent transfer is explained away by deeper target history.
-
-    dTE/dl along the conditioning axis. Genuine transfer is largely
-    insensitive to l once the target's relevant past is included, so a steep
-    decline is evidence that the apparent "causality" is mostly the target's
-    own autocorrelation being credited to the source.
-
-    mean_dl, min_dl   average / worst per-step change along l
-    relative_decline  (TE at l=1 - TE at l=L) / TE at l=1, at the deepest k;
-                      ~0 = robust to conditioning depth, large = suspect
-    """
-    if M.shape[1] < 2:
-        return dict(mean_dl=float("nan"), min_dl=float("nan"),
-                    relative_decline=float("nan"))
-    dl = np.diff(M, axis=1)
-    first, last = M[-1, 0], M[-1, -1]
-    rel = float((first - last) / first) if abs(first) > 1e-12 else float("nan")
-    return dict(mean_dl=float(dl.mean()), min_dl=float(dl.min()),
-                relative_decline=rel)
-
-
-def classify_mechanism(M: np.ndarray, participation_thresh: float = 1.6,
-                       spread_thresh: float = 0.25,
-                       total_floor: float = 0.01) -> dict:
-    """Label the coupling mechanism from the shape of the lag profile.
-
-    The lag spectrum separates three regimes that differ in mechanism, not
-    just in delay:
-
-      single_sharp     one delay, memoryless driver — a step profile
-                       (participation ~ 1, spread ~ 0)
-      single_smeared   one delay, autocorrelated driver — information leaks
-                       into earlier lags, so the profile rises gradually
-                       (participation ~ 1, spread > 0)
-      multiple         several distinct delays (participation > threshold)
-      none             no transfer above the noise floor
-
-    Returns the label with the features it was derived from.
-    """
-    spec = lag_spectrum(M)
-    if not np.isfinite(spec["total"]) or spec["total"] < total_floor:
-        label = "none"
-    elif spec["participation"] > participation_thresh:
-        label = "multiple"
-    elif spec["spread"] > spread_thresh:
-        label = "single_smeared"
-    else:
-        label = "single_sharp"
-    return dict(mechanism=label, mech_participation=spec["participation"],
-                mech_spread=spec["spread"], mech_total=spec["total"])
 
 
 def surrogate_pvalues(M: np.ndarray, M_surrogates: list[np.ndarray]) -> dict:
@@ -294,7 +241,7 @@ def characterize(M_xy: np.ndarray, M_yx: np.ndarray | None = None,
         # (delays 2 and 4) both `pcmi` and `liang` peak at 4 -- genuinely
         # planted -- and used to score 0; `mine` and `ccmi` were hit too.
         # Single-delay systems (most of the registry) are unaffected, and so
-        # is TEMPO, which resolves one clean lag either way.
+        # is ATEMPO, which resolves one clean lag either way.
         gains = marginal_gains(M_xy).mean(axis=1)
         peak = (detected[int(np.argmax([gains[k - 1] for k in detected]))]
                 if detected else None)
@@ -302,66 +249,9 @@ def characterize(M_xy: np.ndarray, M_yx: np.ndarray | None = None,
         out["lag_top1_correct"] = bool(peak is not None and peak in set(true_lags))
     out.update({f"spectrum_{k}": v for k, v in lag_spectrum(M_xy).items()})
     out.update({f"diag_{k}": v for k, v in diagnostics(M_xy).items()})
-    out.update({f"cond_{k}": v for k, v in conditioning_sensitivity(M_xy).items()})
-    out.update(classify_mechanism(M_xy))
     if M_yx is not None:
         out.update({f"asym_{k}": v for k, v in directional_asymmetry(M_xy, M_yx).items()})
     if M_gt is not None:
         out.update({f"acc_{k}": v
                     for k, v in accuracy(M_xy, M_gt, true_lags).items()})
     return out
-
-
-def shift_equivariance(shifts, detected_lags) -> dict:
-    """How does a direction's detected lag respond to a CONTROLLED shift?
-
-    A stronger direction test than comparing TE magnitudes across directions.
-    Apply a known shift s to one of the two series, re-detect the lag in a
-    given direction, and regress the detected lag on s. The SLOPE identifies
-    what kind of relation that direction holds:
-
-        slope ~ +1   a genuine lagged relation that the shift moves forward:
-                     the shift acts ON this direction's source
-        slope ~ -1   a genuine lagged relation in the opposite sense -- the
-                     same shift moves it the other way. This is what a real
-                     feedback direction looks like, NOT a null
-        slope ~  0   no positive-lag structure for the shift to move. Either
-                     the direction is spurious (shared autocorrelation, or the
-                     in-sample floor of the estimator), or the relation is
-                     contemporaneous/anticipatory and therefore outside what
-                     TE can represent, since TE only sees the source's past
-
-    Why this beats directional asymmetry (`directional_asymmetry`): that
-    statistic compares TE(X->Y) against TE(Y->X), so it is confounded whenever
-    the two series have different marginals or self-predictability -- the two
-    directions then sit on different in-sample floors and the comparison
-    measures the floors, not the coupling. This compares each direction
-    against ITSELF across a manipulation, so the floor is held fixed and
-    cancels. It also needs no analytic ground truth in either direction.
-
-    It is estimator-agnostic: it consumes detected lags, so it works for any
-    method that returns one.
-
-    Verified analytically on the bidirectional linear-Gaussian systems (x->y
-    at lag 2, y->x at lag 4): shifting x by s moves the forward peak to 2+s
-    and the reverse peak to 4-s, giving slopes +1 and -1 exactly.
-
-    shifts, detected_lags: matched sequences, one entry per shift applied.
-    Returns slope, intercept, Pearson r, and a categorical reading.
-    """
-    s = np.asarray(shifts, dtype=float)
-    k = np.asarray(detected_lags, dtype=float)
-    if len(s) != len(k) or len(s) < 2:
-        raise ValueError("need matched shifts and detected lags, at least 2")
-    if s.std() == 0:
-        raise ValueError("shifts must vary")
-    slope, intercept = np.polyfit(s, k, 1)
-    r = float(np.corrcoef(s, k)[0, 1]) if k.std() > 0 else 0.0
-    if abs(slope) < 0.3 or abs(r) < 0.5:
-        reading = "no representable lagged relation (spurious, or lag <= 0)"
-    elif slope > 0:
-        reading = "genuine lagged relation; the shift acts on this source"
-    else:
-        reading = "genuine lagged relation in the opposite sense (feedback)"
-    return dict(slope=float(slope), intercept=float(intercept), r=r,
-                reading=reading)

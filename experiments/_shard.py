@@ -18,8 +18,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tempo_datasets import get_system, ground_truth_matrix  # noqa: E402
-from tempo import transfer_entropy, transfer_entropy_profile  # noqa: E402
+from atempo_datasets import get_system, ground_truth_matrix  # noqa: E402
+from atempo import transfer_entropy, transfer_entropy_profile  # noqa: E402
 
 
 def matrix_amortized(src, tgt, K, L, epochs, seed):
@@ -39,7 +39,7 @@ def matrix_fixed(src, tgt, K, L, epochs, seed):
 
 
 def matrix_baseline(method, src, tgt, K, L):
-    from tempo.baselines import estimate
+    from atempo.baselines import estimate
 
     M = np.zeros((K, L))
     for k in range(1, K + 1):
@@ -61,11 +61,11 @@ def matrix_timeaxis(src, tgt, K, L, epochs, seed, n_windows=8):
     the recording each sample sits.
     """
     import numpy as np
-    from tempo.data import build_te_windows
-    from tempo.estimator import TEMPO
+    from atempo.data import build_te_windows
+    from atempo.estimator import ATEMPO
 
     Y, X, Z = build_te_windows(src, tgt, k=K, l=L)
-    model = TEMPO(epochs=epochs, seed=seed, series_time=True)
+    model = ATEMPO(epochs=epochs, seed=seed, series_time=True)
     model.fit(Y, X, Z, k=K, l=L)
     edges = np.linspace(0, len(Y), n_windows + 1).astype(int)
     mats = []
@@ -76,11 +76,11 @@ def matrix_timeaxis(src, tgt, K, L, epochs, seed, n_windows=8):
 
 
 def build(method, src, tgt, args, seed):
-    if method == "tende-amortized":
+    if method == "ATEMPO lag only":
         return matrix_amortized(src, tgt, args.max_k, args.max_l, args.epochs, seed)
-    if method == "tende-fixed":
+    if method == "TENDE":
         return matrix_fixed(src, tgt, args.max_k, args.max_l, args.epochs, seed)
-    if method == "tende-timeaxis":
+    if method == "ATEMPO":
         return matrix_timeaxis(src, tgt, args.max_k, args.max_l, args.epochs, seed)
     return matrix_baseline(method, src, tgt, args.max_k, args.max_l)
 

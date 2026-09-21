@@ -10,7 +10,7 @@ reproduce the paper's ground truths exactly:
   joint process    (rho 0.9, lam 0.0):
       TE(X -> Y) = 0.4152   (Table 2)
 
-Note the parameter conventions differ from tempo.data: here the linear
+Note the parameter conventions differ from atempo.data: here the linear
 Gaussian "lam" is the coupling strength, and the joint-process "lam" is the
 threshold in Eq. (20) with rho fixed at 0.9.
 
@@ -108,21 +108,3 @@ def agm_ground_truth(system: str, lam: float | None = None) -> tuple[float, floa
     sim = sims[(system, "bv")](**params)
     return (float(sim.analytic_transfer_entropy("X", "Y")),
             float(sim.analytic_transfer_entropy("Y", "X")))
-
-
-def neural_null_pair(n: int, seed: int):
-    """(src, tgt) from the spiking simulator on a known-zero direction:
-    spike_counts -> neural_activity has TE exactly 0 at every lag."""
-    import sys
-
-    import te_datasim
-    from pathlib import Path
-
-    sys.path.insert(0, str(Path(te_datasim.__file__).parent))
-    from te_datasim.neural import NeuralSimulator
-
-    A = np.array([[-1.0, 0, 0], [0.5, -1, 0], [0, 0.5, -1.0]])
-    C = np.array([[1.0], [0.0], [0.0]])
-    sim = NeuralSimulator(A=A, C=C, samplerate=1)
-    _, neural, _, spikes = sim.simulate(int(n), seed=int(seed))
-    return np.asarray(spikes)[:, :1], np.asarray(neural)[: len(spikes), :1]

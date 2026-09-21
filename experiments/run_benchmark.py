@@ -6,7 +6,7 @@ recover, and on cost. They differ only in how the matrix is produced:
 
     amortized   ONE fit per direction        (ours)
     fixed       K x L fits per direction     (the published method; ablation)
-    baselines   K x L plug-in estimates      (var, npeet, agm)
+    baselines   K x L plug-in estimates      (var, npeet, liang, pcmi, dtw)
 
 Work is sharded one job per (arm, system, seed) and spread over whichever
 GPUs are free right now, so it behaves on a shared machine: it claims only
@@ -44,17 +44,30 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 PYTHON = REPO / ".venv/bin/python"
 
-from tempo_datasets import SYSTEMS  # noqa: E402
+from atempo_datasets import SYSTEMS  # noqa: E402
 
 ARMS = {
-    "amortized": ["tende-amortized"],
-    "fixed": ["tende-fixed"],
-    "baselines": ["var", "npeet", "agm"],
-    # added later: the wider field from tempo/baselines.py. Kept as its own arm
+    "amortized": ["ATEMPO lag only"],
+    "fixed": ["TENDE"],
+    # `agm` was dropped from this arm: it performs too badly to be worth the
+    # compute (4.2 min/shard at K=6, and it returns NaN outright on every K=30
+    # long-delay system). Past agm matrices are still in results/bench.
+    # `liang` is not a TE estimate at all (a rate) and `pcmi` is a lower bound;
+    # see NOT_TE_ESTIMAND in atempo/baselines.py. analyze.py keeps liang out of
+    # the accuracy tables and compares both on lag recovery and cost.
+    "baselines": ["npeet", "liang", "pcmi", "dtw"],
+    # added later: the wider field from atempo/baselines.py. Kept as its own arm
     # so it can be run WITHOUT redoing `fixed`, which is 95% of the bench cost
     # (214.6 min per system-seed at K=6, against 0.4-0.9 min for these).
     "baselines2": ["mine", "ccmi", "njee"],
-    "timeaxis": ["tende-timeaxis"],
+    # `dtw` was added to the `baselines` list after that arm had already been
+    # run, and shards are skipped when matrices.json exists -- so re-running
+    # `baselines` would skip every shard and add nothing. It gets its own arm so
+    # it writes new dtw__* directories instead of overwriting a completed sweep.
+    # analyze.py globs */matrices.json and reads the method from inside, so the
+    # new shards are picked up without further change.
+    "dtw": ["dtw"],
+    "timeaxis": ["ATEMPO"],
 }
 
 

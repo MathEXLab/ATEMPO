@@ -65,7 +65,7 @@ null        Compare against the surrogate null this script computes, never
 direction   TE(X->Y) vs TE(Y->X) is NOT a reliable direction test when the two
             series differ in marginals or self-predictability: they sit on
             different floors and the comparison measures the floors. If you can
-            SHIFT one series by a known amount, use tempo.metrics.
+            SHIFT one series by a known amount, use atempo.metrics.
             shift_equivariance instead -- whichever direction's detected lag
             tracks the shift is the one the shift acts on.
 
@@ -106,8 +106,8 @@ def main() -> None:
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    from tempo import transfer_entropy_profile
-    from tempo.metrics import detect_lags, marginal_gains
+    from atempo import transfer_entropy_profile
+    from atempo.metrics import detect_lags, marginal_gains
 
     src, tgt = load(args)
     if len(src) != len(tgt):

@@ -18,3 +18,11 @@ AGM-TE/
 MMTT-Bench/
 TE_datasim/
 causeme_python_example/
+tslib_data/
+omni_data/
+
+# external benchmarks and archived work (not part of the paper code)
+WEATHER-5K/
+MMTT-Bench/
+archive/
+logs/

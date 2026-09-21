@@ -15,7 +15,6 @@ from .classic import (
     stack_linear,
     stack_redundant,
 )
-from .events import shock_ground_truth, shock_system
 from .lagged import (
     delayed_threshold_ground_truth,
     delayed_threshold_system,
@@ -32,15 +31,15 @@ from .registry import (
     get_system,
     ground_truth_matrix,
     reverse_ground_truth_matrix,
+    source_dim,
 )
 
 __all__ = [
     "SYSTEMS", "REGISTRY", "System", "get_system", "describe",
-    "ground_truth_matrix", "reverse_ground_truth_matrix",
+    "ground_truth_matrix", "reverse_ground_truth_matrix", "source_dim",
     "linear_gaussian_system", "linear_gaussian_ground_truth",
     "joint_system", "joint_ground_truth", "stack_redundant", "stack_linear",
     "lagged_linear_gaussian_system", "lagged_linear_gaussian_ground_truth",
     "delayed_threshold_system", "delayed_threshold_ground_truth",
     "drifting_delay_system", "drifting_delay_ground_truth",
-    "shock_system", "shock_ground_truth",
 ]

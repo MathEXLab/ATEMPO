@@ -5,7 +5,7 @@ the notebook stays readable. Colours come from a validated categorical
 palette (CVD-safe: worst adjacent pair dE 24.7; contrast >= 3:1 on the light
 surface), used in a fixed order and never cycled.
 
-    from tempo.viz import matrix_panel, dumbbell, PALETTE
+    from atempo.viz import matrix_panel, dumbbell, PALETTE
 """
 
 from __future__ import annotations
@@ -21,13 +21,31 @@ DIVERGING = ["#256abf", "#f0efec", "#e34948"]
 INK, INK_MUTED, INK_LIGHT = "#262625", "#6f6e6a", "#fcfcfb"
 SURFACE, GRID = "#fcfcfb", "#e8e7e4"
 
+TEMPO_BLUE = PALETTE[6]                        # "#1f77b4"
 METHOD_COLOR = {
-    "tende-amortized": PALETTE[0], "tende-fixed": PALETTE[5],
-    "var": PALETTE[4], "npeet": PALETTE[2], "agm": PALETTE[3],
+    "ATEMPO":   TEMPO_BLUE,
+    "ATEMPO lag only":  TEMPO_BLUE,
+    "ATEMPO lag only (per-window)":  TEMPO_BLUE,
+    "TENDE":      PALETTE[5],
+    "npeet":            PALETTE[3],
+    "mine":             PALETTE[4],
+    "ccmi":             PALETTE[0],
+    "njee":             PALETTE[1],
+    # added for the WEATHER-5K selector comparison
+    "pcmi":             PALETTE[5],   # "#ff7f0e"
+    "liang":            PALETTE[1],   # "#2ca02c"
+    "atempo":           TEMPO_BLUE,   # the amortized estimator, same blue as tende
 }
+
+# NOTE ON COLOUR-BLIND SAFETY. Several pairs in PALETTE are not separable under
+# protanopia -- worst of all tende/atempo "#1f77b4" against mine "#9467bd", which
+# differ by dE 1.7 (protan) and only 14.2 in normal vision, below the dE 15 floor.
+# Any figure showing both MUST carry identity on a second channel (marker shape
+# and direct labels), never on colour alone. Measured with the dataviz skill's
+# validate_palette.js on the all-pairs list.
 METHOD_LABEL = {
-    "tende-amortized": "TENDE amortized (ours)", "tende-fixed": "TENDE fixed-lag",
-    "var": "VAR / Granger", "npeet": "NPEET (kNN)", "agm": "AGM-TE",
+    "ATEMPO lag only": "TENDE amortized (ours)", "TENDE": "TENDE fixed-lag",
+    "npeet": "NPEET (kNN)",
 }
 
 

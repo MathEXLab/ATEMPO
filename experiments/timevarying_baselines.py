@@ -2,7 +2,7 @@
 
 Ours conditions the score network on series time, so ONE fit yields TE(k, l, t)
 (SUMMARY §4.16c). No baseline has that; their only route to a time-varying lag
-is to REFIT on every window. `tende-perwindow` is included to separate the two
+is to REFIT on every window. `ATEMPO lag only (per-window)` is included to separate the two
 things being compared -- being TENDE, and being time-conditioned.
 
 Three systems, each 8000 samples in 8 non-overlapping windows:
@@ -31,10 +31,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tempo_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
+from atempo_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
 
 N, BX, BY, C = 8000, 0.8, 0.4, 0.5
-BASELINES = ["var", "npeet", "mine", "ccmi", "njee"]
+# liang and pcmi are the two cheapest here (a full matrix in well under a
+# second), so there is no reason to leave them out of the time-varying runs.
+# `detect_window` reads the lag off `marginal_gains`, which is exactly right
+# for them: both accumulate over lags, so the gain IS their per-lag value.
+BASELINES = ["npeet", "mine", "ccmi", "njee", "liang", "pcmi", "dtw"]
 
 
 def make(system, seed=0):
@@ -61,18 +65,18 @@ def make(system, seed=0):
 
 def detect_window(method, src, tgt, max_k, max_l, seed):
     """Detected lag in ONE window: argmax of the marginal gain over k."""
-    from tempo import transfer_entropy_profile
-    from tempo.baselines import estimate
-    from tempo.metrics import marginal_gains
+    from atempo import transfer_entropy_profile
+    from atempo.baselines import estimate
+    from atempo.metrics import marginal_gains
 
-    if method == "tende-perwindow":                       # amortized, no time axis
+    if method == "ATEMPO lag only (per-window)":                       # amortized, no time axis
         M = transfer_entropy_profile(src, tgt, max_k=max_k, max_l=max_l,
                                      epochs=400, seed=seed)
-    elif method == "tende-fixed":
+    elif method == "TENDE":
         # the PUBLISHED method under the same constraint: one fit per (k, l)
         # cell AND per window, so max_k*max_l fits on this window's rows alone.
-        # 16x the fits of tende-perwindow on exactly the same data.
-        from tempo import transfer_entropy
+        # 16x the fits of ATEMPO lag only (per-window) on exactly the same data.
+        from atempo import transfer_entropy
         M = np.array([[transfer_entropy(src, tgt, k=k, l=l, epochs=400, seed=seed)
                        for l in range(1, max_l + 1)]
                       for k in range(1, max_k + 1)])
@@ -89,7 +93,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--systems", nargs="+", default=["switch", "drift", "null"])
-    p.add_argument("--methods", nargs="+", default=BASELINES + ["tende-perwindow"])
+    p.add_argument("--methods", nargs="+", default=BASELINES + ["ATEMPO lag only (per-window)"])
     p.add_argument("--n-windows", type=int, default=8)
     p.add_argument("--max-k", type=int, default=8)
     p.add_argument("--max-l", type=int, default=2)

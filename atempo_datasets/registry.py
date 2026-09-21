@@ -18,6 +18,7 @@ analysis, notebooks) sees identical data and identical ground truth.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from math import sqrt
 from typing import Callable
 
@@ -95,16 +96,6 @@ def _external(kind):
     return sim, gt
 
 
-def _neural_null():
-    """te_datasim spiking simulator, on the pair whose TE is known to be
-    exactly zero at every lag (spike_counts -> neural_activity). The reverse
-    direction is genuinely causal with no closed form."""
-    def sim(n, seed):
-        from .external import neural_null_pair
-        return neural_null_pair(n, seed)
-    return sim, (lambda k, l: 0.0)
-
-
 def _build() -> dict[str, System]:
     out: dict[str, System] = {}
 
@@ -117,42 +108,10 @@ def _build() -> dict[str, System]:
     zero = lambda k, l: 0.0
 
     sim, gt = _lagged_linear({3: 0.5})
-    add("lag_linear_m3", "lagged linear Gaussian, delay 3", "linear", [3], sim, gt, zero)
     add("lag_linear_m3_d4", "lagged linear Gaussian, delay 3, +4 noise dims",
         "linear", [3], sim, gt, zero, d=4)
 
-    sim2, gt2 = _lagged_linear({2: 0.4, 4: 0.4})
-    add("lag_linear_two", "lagged linear Gaussian, delays 2 and 4", "linear",
-        [2, 4], sim2, gt2, zero)
-
-    # harder variants: the effect is spread over several delays rather than
-    # sitting at one, and/or the coupling is weak enough that the whole
-    # downstream benefit is only a few percent
-    simd, gtd = _lagged_linear({2: 0.2, 3: 0.3, 4: 0.2})
-    add("lag_linear_spread", "lagged linear Gaussian, delay spread over 2-4",
-        "linear", [2, 3, 4], simd, gtd, zero)
-
-    simw, gtw = _lagged_linear({3: 0.15})
-    add("lag_linear_weak", "lagged linear Gaussian, delay 3, weak coupling",
-        "linear", [3], simw, gtw, zero)
-
-    # long-delay systems for the matched-window forecasting test: with the
-    # causal lag at 20, a lookback window of width W < 20 starting at k=1
-    # cannot contain it, so window POSITION can be compared at equal width
-    # (and therefore equal model capacity). b_y is the driver's AR
-    # coefficient and controls how much a non-containing window still learns
-    # by proxy: b_y=0 is a white driver, where TE(k) is exactly 0 for k < 20.
-    siml, gtl = _lagged_linear({20: 0.5}, by=0.0)
-    add("lag_linear_m20", "lagged linear Gaussian, delay 20, white driver",
-        "linear", [20], siml, gtl, zero)
-
-    simla, gtla = _lagged_linear({20: 0.5}, by=0.4)
-    add("lag_linear_m20_ar", "lagged linear Gaussian, delay 20, AR(1) driver",
-        "linear", [20], simla, gtla, zero)
-
     sim3, gt3 = _lagged_nonlinear(3)
-    add("lag_nonlin_m3", "delayed threshold (nonlinear), delay 3", "nonlinear",
-        [3], sim3, gt3, zero)
     add("lag_nonlin_m3_d4", "delayed threshold (nonlinear), delay 3, +4 noise dims",
         "nonlinear", [3], sim3, gt3, zero, d=4)
 
@@ -171,25 +130,6 @@ def _build() -> dict[str, System]:
         lambda n, seed: multi_source_system(n, m=3, n_sources=5, seed=seed),
         lambda k, l: multi_source_ground_truth(k, l, m=3)[0],
         zero, causal_col=0)
-
-    # bidirectional feedback: the ONLY systems here whose reverse-direction TE
-    # is non-zero. Every other entry has reverse_gt = 0, which makes a
-    # direction test near-vacuous; these span strongly x->y, through exactly
-    # symmetric, to strongly y->x, so direction becomes a graded question with
-    # an exact answer in both directions.
-    from .lagged import bidirectional_ground_truth, bidirectional_system
-
-    for tag, a, b in (("strong", 0.50, 0.10), ("mixed", 0.40, 0.20),
-                      ("symmetric", 0.30, 0.30), ("reversed", 0.15, 0.45)):
-        cxy, cyx = {2: a}, {4: b}
-        add(f"lag_bidir_{tag}",
-            f"bidirectional: x->y @2 (c={a}), y->x @4 (c={b})", "linear", [2],
-            (lambda cx, cy: lambda n, seed: bidirectional_system(
-                n, c_xy=cx, c_yx=cy, seed=seed))(cxy, cyx),
-            (lambda cx, cy: lambda k, l: bidirectional_ground_truth(
-                k, l, c_xy=cx, c_yx=cy)[0])(cxy, cyx),
-            (lambda cx, cy: lambda k, l: bidirectional_ground_truth(
-                k, l, c_xy=cx, c_yx=cy)[1])(cxy, cyx))
 
     # mean-blind couplings: Cov(y_t, x_{t-20}) = 0 exactly, so an OLS
     # regression on all candidate lags cannot find the delay (it returns
@@ -211,9 +151,6 @@ def _build() -> dict[str, System]:
         lambda n, seed: volatility_coupling_system(n, seed=seed),
         volatility_coupling_ground_truth, zero)
 
-    sim6, gt6 = _neural_null()
-    add("neural_null", "te_datasim spiking, known-zero direction", "external",
-        [], sim6, gt6, None)
     return out
 
 
@@ -251,3 +188,21 @@ def describe() -> str:
     for s in REGISTRY.values():
         lines.append(f"{s.name:22s}{s.family:11s}{str(s.true_lags):>8s}  {s.description}")
     return "\n".join(lines)
+
+
+@lru_cache(maxsize=None)
+def source_dim(name: str) -> int:
+    """Number of source columns a system produces.
+
+    Read off a short simulation rather than stored, because it is a property of
+    the simulator: `_with_noise_dims` stacks `d` redundant columns onto a
+    univariate series, while `lag_multisource` is natively multivariate with
+    only one causal column. Both end up at 5 by different routes.
+
+    Needed because accuracy pooled over a suite of mixed dimension reports the
+    suite's composition rather than the estimators (SUMMARY 4.17) -- every
+    comparison has to be split on this.
+    """
+    src, _ = REGISTRY[name].simulate(200, 0)
+    src = np.asarray(src)
+    return 1 if src.ndim == 1 else int(src.shape[1])

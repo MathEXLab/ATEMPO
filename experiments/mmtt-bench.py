@@ -148,8 +148,8 @@ def align(emb, y, lag):
 
 def detect(args) -> None:
     """Stage 1 (GPU): plant each lag, run TENDE, record the detected lag."""
-    from tempo import transfer_entropy_profile
-    from tempo.metrics import marginal_gains
+    from atempo import transfer_entropy_profile
+    from atempo.metrics import marginal_gains
 
     y, texts, ts = load_series()
     print(f"series: {len(y)} steps, {len(np.unique(y))} distinct values "
@@ -295,7 +295,13 @@ def forecast(args) -> None:
     det = {}
     for f in sorted(glob.glob(str(args.out / "mmtt_*.csv"))):
         with open(f) as fh:
-            for r in csv.DictReader(fh):
+            rd = csv.DictReader(fh)
+            # This glob also matches stage 2's OWN outputs (mmtt_forecast.csv,
+            # mmtt_lag_curve.csv), which have no k_hat -- reading them raised
+            # KeyError and made --forecast unrepeatable once it had been run.
+            if not rd.fieldnames or "k_hat" not in rd.fieldnames:
+                continue
+            for r in rd:
                 det[(r["condition"], int(r["planted_lag"]), int(r["seed"]))] = \
                     int(r["k_hat"])
     if not det:

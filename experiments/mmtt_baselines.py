@@ -49,20 +49,44 @@ _spec = importlib.util.spec_from_file_location("mmtt_bench",
 mb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mb)
 
-METHODS = ["tende-amortized", "tende-fixed", "var", "npeet", "mine", "ccmi", "njee"]
+METHODS = ["ATEMPO lag only", "ATEMPO", "TENDE", "npeet", "mine", "ccmi", "njee", "liang", "pcmi", "dtw"]
+
+
+def matrix_timeaxis(src, tgt, K, L, epochs, seed, n_windows=8):
+    """ONE fit conditioned on series time, averaged over t to a K x L matrix.
+
+    Identical to experiments/_shard.py::matrix_timeaxis, so the MMTT numbers
+    stay comparable with the synthetic benchmark's `timeaxis` arm. The time axis
+    gives TE(k, l, t); the per-window matrices are averaged over t so the
+    reported estimand is the record-level TE that every other method here
+    produces, computed by a model that was allowed to know where in the
+    recording each sample sits.
+    """
+    from atempo.data import build_te_windows
+    from atempo.estimator import ATEMPO
+    Y, X, Z = build_te_windows(src, tgt, k=K, l=L)
+    model = ATEMPO(epochs=epochs, seed=seed, series_time=True)
+    model.fit(Y, X, Z, k=K, l=L)
+    edges = np.linspace(0, len(Y), n_windows + 1).astype(int)
+    mats = [[[model.estimate(k=k, l=l, window=(int(lo), int(hi)))
+              for l in range(1, L + 1)] for k in range(1, K + 1)]
+            for lo, hi in zip(edges[:-1], edges[1:])]
+    return np.mean(np.array(mats), axis=0)
 
 
 def matrix_for(method, src, tgt, K, L, seed, epochs):
-    from tempo import transfer_entropy, transfer_entropy_profile
-    from tempo.baselines import estimate
-    if method == "tende-amortized":
+    from atempo import transfer_entropy, transfer_entropy_profile
+    from atempo.baselines import estimate
+    if method == "ATEMPO lag only":
         return np.asarray(transfer_entropy_profile(src, tgt, max_k=K, max_l=L,
                                                    epochs=epochs, seed=seed))
+    if method == "ATEMPO":
+        return matrix_timeaxis(src, tgt, K, L, epochs, seed)
     M = np.full((K, L), np.nan)
     for k in range(1, K + 1):
         for l in range(1, L + 1):
             try:
-                if method == "tende-fixed":
+                if method == "TENDE":
                     M[k-1, l-1] = transfer_entropy(src, tgt, k=k, l=l,
                                                    epochs=epochs, seed=seed)
                 else:
@@ -95,7 +119,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     shard_i, n_shards = (int(v) for v in args.shard.split("/"))
 
-    from tempo.metrics import marginal_gains
+    from atempo.metrics import marginal_gains
 
     y, texts, _ = mb.load_series()
     tasks = [(c, m) for c in args.conditions for m in args.methods]

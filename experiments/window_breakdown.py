@@ -6,7 +6,7 @@ The time axis was built for the regime where refitting FAILS -- §4.14's Santa
 Fe bind, where the analysis wanted 500-sample windows that sit below the
 detection floor of §4.8. This shrinks the windows until each method breaks.
 
-    tende-timeaxis   ONE fit on the whole series, evaluated at every window
+    ATEMPO   ONE fit on the whole series, evaluated at every window
                      count. Windows share fitting strength; only the
                      expectation is local.
     everything else  one refit PER WINDOW -- the only route available without
@@ -30,7 +30,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tempo_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
+from atempo_datasets.lagged import lagged_linear_gaussian_system  # noqa: E402
 
 N, C, BY = 8000, 0.5, 0.4
 
@@ -72,7 +72,8 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--methods", nargs="+",
-                   default=["var", "npeet", "mine", "tende-perwindow"])
+                   default=["npeet", "mine", "liang", "pcmi", "dtw",
+                            "ATEMPO lag only (per-window)"])
     p.add_argument("--windows", type=int, nargs="+", default=[8, 16, 32, 64])
     p.add_argument("--max-k", type=int, default=8)
     p.add_argument("--max-l", type=int, default=2)
@@ -88,15 +89,15 @@ def main() -> None:
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    from tempo.metrics import marginal_gains
+    from atempo.metrics import marginal_gains
     src, tgt = build(args.seed, args.system)
     truth = lambda c: 2 if c < N // 2 else 5
     rows = []
 
     if args.pooled or args.timeaxis:
         # ONE fit for every window count -- that is the whole point
-        from tempo.data import build_te_windows
-        from tempo.estimator import TEMPO
+        from atempo.data import build_te_windows
+        from atempo.estimator import ATEMPO
         Y, X, Z = build_te_windows(src, tgt, k=args.max_k, l=args.max_l)
         t0 = time.time()
         # --pooled is the ABLATION of --timeaxis: identical in every respect
@@ -104,8 +105,8 @@ def main() -> None:
         # window, but the network is never told WHERE in the record it is --
         # so the expectation is local while the density is pooled.
         _ta = bool(args.timeaxis)
-        _name = "tende-timeaxis" if _ta else "tende-amortized"
-        model = TEMPO(epochs=400, seed=args.seed, series_time=_ta)
+        _name = "ATEMPO" if _ta else "ATEMPO lag only"
+        model = ATEMPO(epochs=400, seed=args.seed, series_time=_ta)
         model.fit(Y, X, Z, k=args.max_k, l=args.max_l)
         fit_min = (time.time() - t0) / 60
         print(f"  {_name}: 1 fit in {fit_min:.1f} min, reused for all "
@@ -122,7 +123,8 @@ def main() -> None:
                 ks.append(k_hat); hits += (k_hat == truth((lo + hi) // 2))
             rows.append(dict(system=args.system, method=_name, n_windows=nw,
                              win_len=len(Y) // nw, correct=hits, total=nw,
-                             rate=hits / nw, n_fits=1, minutes=fit_min))
+                             rate=hits / nw, n_fits=1, minutes=fit_min,
+                             detected=";".join(map(str, ks))))
             print(f"  {_name:16s}{nw:3d} windows ({len(Y)//nw:5d} samples) "
                   f"{hits:3d}/{nw:<3d} = {hits/nw:.2f}", flush=True)
     else:
@@ -130,18 +132,21 @@ def main() -> None:
         for meth in args.methods:
             for nw in args.windows:
                 edges = np.linspace(0, len(src), nw + 1).astype(int)
-                t0, hits = time.time(), 0
+                t0, hits, ks = time.time(), 0, []
                 for w in range(nw):
                     lo, hi = int(edges[w]), int(edges[w + 1])
                     if hi - lo <= args.max_k + args.max_l + 5:
+                        ks.append(0)       # 0 = window too short, never scored
                         continue                       # window too short to window
                     k_hat, _ = detect_window(meth, src[lo:hi], tgt[lo:hi],
                                              args.max_k, args.max_l, args.seed)
+                    ks.append(int(k_hat))
                     hits += (k_hat == truth((lo + hi) // 2))
                 mins = (time.time() - t0) / 60
                 rows.append(dict(system=args.system, method=meth, n_windows=nw,
                                  win_len=len(src) // nw, correct=hits, total=nw,
-                                 rate=hits / nw, n_fits=nw, minutes=mins))
+                                 rate=hits / nw, n_fits=nw, minutes=mins,
+                                 detected=";".join(map(str, ks))))
                 print(f"  {meth:16s} {nw:3d} windows ({len(src)//nw:5d} samples) "
                       f"{hits:3d}/{nw:<3d} = {hits/nw:.2f}  ({mins:.1f} min, "
                       f"{nw} refits)", flush=True)
