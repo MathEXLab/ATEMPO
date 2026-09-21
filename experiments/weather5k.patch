@@ -1,0 +1,171 @@
+diff --git a/data_provider/station_dataset.py b/data_provider/station_dataset.py
+index 253f2cc..f355431 100644
+--- a/data_provider/station_dataset.py
++++ b/data_provider/station_dataset.py
+@@ -2,6 +2,8 @@ import os
+ import numpy as np
+ import pandas as pd
+ import glob
++import os
++from pathlib import Path
+ import re
+ import torch
+ import copy
+@@ -53,12 +55,49 @@ class Dataset_Weather_Stations(Dataset):
+         # with open(f'{self.root_path}/meta_info.json') as f:
+         #     station_info = json.load(f)
+         # self.station_names = [f'{root_path}/raw_inter_era5/{i}' for i in list(station_info.keys())]
+-        self.station_names = glob.glob(f'{self.root_path}/global_weather_stations/*.csv')
++        self.station_names = sorted(glob.glob(f'{self.root_path}/global_weather_stations/*.csv'))
++        # Optional station subset, so a run can be restricted to exactly the
++        # stations an offline analysis used. The file holds one station id per
++        # line (the CSV stem), as written from results/w5k/stations_300.npz.
++        sub = os.environ.get('W5K_STATION_LIST', '')
++        if sub:
++            keep = set(Path(sub).read_text().split())
++            before = len(self.station_names)
++            self.station_names = [f for f in self.station_names
++                                  if Path(f).stem in keep]
++            assert len(self.station_names) == len(keep), (
++                f'station list {sub}: matched {len(self.station_names)} of '
++                f'{len(keep)} ids among {before} files')
++            print(f'station subset: {len(self.station_names)} of {before}')
+         self.num_station = len(self.station_names)
++
++        # LAG SET. Default behaviour is unchanged: a contiguous window of
++        # seq_len hours. With W5K_LAG_SET the window is widened to the largest
++        # lag and only the listed lags are gathered, so seq_len stays equal to
++        # the number of inputs the model sees.
++        #
++        # Lag l counts back from the forecast origin: l=1 is the most recent
++        # hour. Position 0 of the window is the OLDEST, so lag l sits at index
++        # lookback - l. Getting this backwards silently trains on a
++        # time-reversed window, so it is asserted in tests/test_lagset.py.
++        lg = os.environ.get('W5K_LAG_SET', '')
++        if lg:
++            self.lag_set = sorted(int(x) for x in lg.replace(',', ' ').split())
++            assert min(self.lag_set) >= 1, 'lags are 1-based'
++            assert len(self.lag_set) == self.seq_len, (
++                f'seq_len ({self.seq_len}) must equal the number of lags '
++                f'({len(self.lag_set)})')
++            self.lookback = max(self.lag_set)
++            self.lag_idx = np.array([self.lookback - l for l in self.lag_set], int)
++            print(f'lag set: {len(self.lag_set)} lags, lookback {self.lookback}')
++        else:
++            self.lag_set = None
++            self.lookback = self.seq_len
++            self.lag_idx = None
+         if  flag=='train':
+-            self.timestamp = pd.date_range(start='2014-01-01', end='2021-12-31-23', freq='1H')
++            self.timestamp = pd.date_range(start='2014-01-01', end='2021-12-31-23', freq='1h')
+         elif  flag=='val':
+-            self.timestamp = pd.date_range(start='2022-01-01', end='2022-12-31-23', freq='1H')
++            self.timestamp = pd.date_range(start='2022-01-01', end='2022-12-31-23', freq='1h')
+         elif  flag=='test':
+             with open(f'{self.root_path}/percentile.json') as f:
+                 dict_data = json.load(f)
+@@ -69,8 +108,8 @@ class Dataset_Weather_Stations(Dataset):
+                 self.percentiles.append(np.array(dict_data[station_name])[None])
+             self.percentiles = np.concatenate(self.percentiles, axis=0)
+ 
+-            self.timestamp = pd.date_range(start='2023-01-01', end='2023-12-31-23', freq='1H')
+-        self.num_timestamp_input = len(self.timestamp) - (self.seq_len + self.pred_len - 1)
++            self.timestamp = pd.date_range(start='2023-01-01', end='2023-12-31-23', freq='1h')
++        self.num_timestamp_input = len(self.timestamp) - (self.lookback + self.pred_len - 1)
+ 
+         print(f'{self.flag} samples: {len(self.timestamp)}')
+         
+@@ -168,7 +207,9 @@ class Dataset_Weather_Stations(Dataset):
+ 
+         data, station_ids = self.batch_sample(indexs)
+ 
+-        input = data[:,:self.seq_len,:]
++        input = data[:,:self.lookback,:]
++        if self.lag_idx is not None:
++            input = input[:, self.lag_idx, :]
+         gt = data[:,-(self.pred_len+self.label_len):,:]
+         seq_x_mark, seq_x  = input[:,:,:4],input[:,:,4:]
+         seq_y_mark, seq_y  = gt[:,:,:4],gt[:,:,4:]
+@@ -198,7 +239,7 @@ class Dataset_Weather_Stations(Dataset):
+             self.multi_process_load(need_load)
+ 
+         # sample_indexs = random.choices(self.registed_StationIndex, k=1024)
+-        s_end = s_begin + self.seq_len + self.pred_len
++        s_end = s_begin + self.lookback + self.pred_len
+ 
+         seq_x = np.array([copy.deepcopy(self.shared_data_np[sid, st:et,:]) for (sid, st, et) in zip(station_ids, s_begin, s_end)])
+ 
+diff --git a/data_provider/station_dataset_all.py b/data_provider/station_dataset_all.py
+index e6b60d6..8d0b016 100644
+--- a/data_provider/station_dataset_all.py
++++ b/data_provider/station_dataset_all.py
+@@ -61,9 +61,9 @@ class Dataset_Weather_Stations_ALL(Dataset):
+         
+         self.num_station = len(self.station_names)
+         if  flag=='train':
+-            self.timestamp = pd.date_range(start='2014-01-01', end='2021-12-31-23', freq='1H')
++            self.timestamp = pd.date_range(start='2014-01-01', end='2021-12-31-23', freq='1h')
+         elif  flag=='val':
+-            self.timestamp = pd.date_range(start='2022-01-01', end='2022-12-31-23', freq='1H')
++            self.timestamp = pd.date_range(start='2022-01-01', end='2022-12-31-23', freq='1h')
+         elif  flag=='test':
+             with open(f'{self.root_path}/percentile.json') as f:
+                 dict_data = json.load(f)
+@@ -73,7 +73,7 @@ class Dataset_Weather_Stations_ALL(Dataset):
+ 
+                 self.percentiles.append(np.array(dict_data[station_name])[None])
+             self.percentiles = np.concatenate(self.percentiles, axis=0)
+-            self.timestamp = pd.date_range(start='2023-01-01', end='2023-12-31-23', freq='1H')
++            self.timestamp = pd.date_range(start='2023-01-01', end='2023-12-31-23', freq='1h')
+         self.num_timestamp_input = len(self.timestamp) - (self.seq_len + self.pred_len - 1)
+ 
+         print(f'{self.flag} samples: {len(self.timestamp)}')
+diff --git a/run.py b/run.py
+index e2db585..b052a1f 100644
+--- a/run.py
++++ b/run.py
+@@ -12,12 +12,12 @@ import random
+ import numpy as np
+ 
+ if __name__ == '__main__':
+-    fix_seed = 2021
+-    random.seed(fix_seed)
+-    torch.manual_seed(fix_seed)
+-    np.random.seed(fix_seed)
+-
++    # The seed was hardcoded to 2021, so repeat runs were bit-identical and gave
++    # no estimate of run-to-run variance. It is now a flag, defaulting to the
++    # original value so every existing result is unchanged. Seeding is deferred
++    # until after parsing so --seed can take effect.
+     parser = argparse.ArgumentParser(description='TimesNet')
++    parser.add_argument('--seed', type=int, default=2021, help='random seed')
+ 
+     # basic config
+     parser.add_argument('--task_name', type=str, default='long_term_forecast',
+@@ -101,6 +101,13 @@ if __name__ == '__main__':
+ 
+ 
+     args = parser.parse_args()
++
++    fix_seed = args.seed
++    random.seed(fix_seed)
++    torch.manual_seed(fix_seed)
++    torch.cuda.manual_seed_all(fix_seed)
++    np.random.seed(fix_seed)
++    print(f'seed: {fix_seed}')
+     args.use_gpu = True if torch.cuda.is_available() and args.use_gpu else False
+     if args.use_gpu and args.use_multi_gpu:
+         args.devices = args.devices.replace(' ', '')
+diff --git a/utils/tools.py b/utils/tools.py
+index df754f5..fd48b63 100644
+--- a/utils/tools.py
++++ b/utils/tools.py
+@@ -36,7 +36,7 @@ class EarlyStopping:
+         self.counter = 0
+         self.best_score = None
+         self.early_stop = False
+-        self.val_loss_min = np.Inf
++        self.val_loss_min = np.inf
+         self.delta = delta
+ 
+     def __call__(self, val_loss, model, path):

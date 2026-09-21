@@ -33,7 +33,7 @@ per-cell method of the original paper). Result files use the method strings `ATE
 | `experiments/synthetic.py` | driver: TE accuracy, lag detection, moving lags vs window length, forecasting from detected lags, cost |
 | `experiments/mmtt.py` | driver: MMTT-Bench (planted text → series lag), all estimators, forecasting, dimension and direction checks |
 | `experiments/weather5k.py` | driver: WEATHER-5K lag selection (TE profiles for every estimator, ridge scoring, iTransformer runs) |
-| `experiments/*.py` (other) | the scripts the drivers call; each is documented in its docstring |
+| `experiments/` (other) | the scripts the drivers call, each documented in its docstring, and `weather5k.patch` for the benchmark repo |
 | `notebooks/paper_results.ipynb` | **every table and figure in the paper**, regenerated from `results/` |
 | `tests/` | unit tests (exact ground-truth values, encoding collapse at k = l = 1, estimator sanity) |
 | `results/` | outputs (git-ignored); `results/paper_tables/` and `results/paper_figs/` are what the notebook writes |
@@ -52,8 +52,15 @@ uv venv && uv sync                                  # Python 3.12, torch < 2.9 (
 git clone https://github.com/dkornai/TE_datasim.git
 git clone https://github.com/MathEXLab/MMTT-Bench.git                  # text + time-series benchmark
 git clone https://github.com/taohan10200/WEATHER-5K.git                 # benchmark code; put its data under WEATHER-5K/WEATHER-5K/
+git -C WEATHER-5K apply ../experiments/weather5k.patch                  # lag-set / station-subset hooks, --seed flag
 uv run pytest tests -q                              # ~10 min on one GPU
 ```
+
+WEATHER-5K's data is not in its repo: download the pre-processed archive linked from
+its README (OneDrive) and unzip it so the station CSVs sit at
+`WEATHER-5K/WEATHER-5K/global_weather_stations/`. The patch adds the `W5K_LAG_SET`
+and `W5K_STATION_LIST` environment hooks that `experiments/w5k_itrans_arm.sh` uses to
+train iTransformer on a chosen lag set and station subset, and a `--seed` flag.
 
 ## Reproducing the paper
 
