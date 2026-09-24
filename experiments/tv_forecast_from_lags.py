@@ -1,6 +1,6 @@
 """Forecast with lags that were ALREADY detected -- no detection is re-run here.
 
-WHY THIS EXISTS. results/window_breakdown holds the detection rates for 12
+WHY THIS EXISTS. results/synthetic/windows holds the detection rates for 12
 methods x 3 systems x 4 window counts, and those numbers are written up and
 frozen. timevarying_forecast.py cannot reuse them: it re-detects internally
 (~9 h on 4 GPUs) and, worse, detects on its own independent realisation, so
@@ -122,18 +122,16 @@ def load_detection(patterns):
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    # window_breakdown_lags, NOT window_breakdown: the frozen files carry only
-    # correct/total/rate, so pointing here by default fails with "no detection
-    # rows with a `detected` column" -- which is exactly what it did overnight.
+    # the per-window `detected` lag sequences written by window_breakdown.py
     p.add_argument("--detect-glob", nargs="+",
-                   default=["results/window_breakdown_lags/*.csv"])
+                   default=["results/synthetic/windows/*.csv"])
     p.add_argument("--systems", nargs="+", default=["switch_sq", "switch_sq_wk", "switch"])
     p.add_argument("--seeds", type=int, default=3, help="forecast realisations")
     p.add_argument("--seed-offset", type=int, default=500,
                    help="forecast seeds are offset from the detection seed (0)")
     p.add_argument("--max-k", type=int, default=8)
     p.add_argument("--tag", default="")
-    p.add_argument("--out", type=Path, default=Path("results/tv_forecast_fromlags"))
+    p.add_argument("--out", type=Path, default=Path("results/synthetic/forecast"))
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     K = args.max_k

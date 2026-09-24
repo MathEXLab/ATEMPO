@@ -50,11 +50,45 @@ from .sde import VPSDE
 # needed for the full TE lag surface. For K = L = 1 this reduces to the
 # original three encodings: (1,1) -> [1,0,0], (0,1) -> [1,-1,0],
 # (0,0) -> [1,-1,-1].
-def build_lag_encoding(k: int, l: int, K: int, L: int) -> list[float]:
-    enc = [1.0]
-    enc += [0.0 if j < k else -1.0 for j in range(K)]
-    enc += [0.0 if j < l else -1.0 for j in range(L)]
-    return enc
+def _fourier(v: float, n_freq: int) -> list[float]:
+    import math
+    out = [v]
+    for f in range(1, n_freq + 1):
+        out += [math.sin(math.pi * f * v), math.cos(math.pi * f * v)]
+    return out
+
+
+def encoding_dim(K: int, L: int, mode: str = "staircase") -> int:
+    if mode == "fourier":
+        return 1 + 2 * (1 + 2 * 4)
+    return 1 + K + L
+
+
+def build_lag_encoding(k: int, l: int, K: int, L: int, mode: str = "staircase") -> list[float]:
+    """Task encoding of the score for lag pair (k, l) on a (K, L) grid.
+
+    ``staircase`` is the estimator's encoding: one slot per lag, 0 where the lag
+    is visible and -1 where it is masked, so enc(k, l) and enc(0, l) differ in k
+    slots and sit at L2 distance sqrt(k). The two alternatives exist for the
+    encoding ablation (experiments/synth_encoding.py) and hold that distance
+    bounded: ``normed`` puts 1/sqrt(k) on the active slots (distance exactly 1
+    for every k); ``fourier`` encodes k/K and l/L with sinusoidal features
+    (fixed width, distance bounded and smooth in k).
+    """
+    if mode == "staircase":
+        enc = [1.0]
+        enc += [0.0 if j < k else -1.0 for j in range(K)]
+        enc += [0.0 if j < l else -1.0 for j in range(L)]
+        return enc
+    if mode == "normed":
+        sk, sl = max(k, 1) ** 0.5, max(l, 1) ** 0.5
+        enc = [1.0]
+        enc += [1.0 / sk if j < k else 0.0 for j in range(K)]
+        enc += [1.0 / sl if j < l else 0.0 for j in range(L)]
+        return enc
+    if mode == "fourier":
+        return [1.0] + _fourier(k / max(K, 1), 4) + _fourier(l / max(L, 1), 4)
+    raise ValueError(f"unknown encoding {mode!r}")
 
 
 class _EMA:
@@ -103,7 +137,13 @@ class ATEMPO:
         # See network.ScoreNet -- t gets the diffusion-time conditioning path.
         series_time: bool = False,
         series_scale: float = 100.0,
+        # Task encoding of (k, l); "staircase" is the estimator, the others are
+        # for the encoding ablation only. See build_lag_encoding.
+        encoding: str = "staircase",
     ):
+        if encoding not in ("staircase", "normed", "fourier"):
+            raise ValueError("encoding must be 'staircase', 'normed' or 'fourier'")
+        self.encoding = encoding
         if approach not in ("conditional", "joint"):
             raise ValueError("approach must be 'conditional' or 'joint'")
         if estimator not in (1, 2):
@@ -185,11 +225,18 @@ class ATEMPO:
     #     return enc, x_mask, z_mask
 
     # Added to incorporate per-lag input masks to enable variable (k, l)
-    def _input_masks(self, enc: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """0/1 input masks derived from encoding entries (a lag is visible iff
-        its entry is >= 0), expanded to the flattened per-lag block widths."""
-        x_mask = (enc[..., 1 : 1 + self._K] >= 0).float().repeat_interleave(self._nx, dim=-1)
-        z_mask = (enc[..., 1 + self._K :] >= 0).float().repeat_interleave(self._nyz, dim=-1)
+    def _masks_from_kl(self, kk, ll) -> tuple[torch.Tensor, torch.Tensor]:
+        """0/1 input masks for lag pair(s) (kk, ll): source lags j < kk and
+        target lags j < ll are visible, expanded to the flattened per-lag block
+        widths. Built from the integers rather than read off the encoding sign,
+        so the encoding can be any function of (k, l) (see build_lag_encoding);
+        for the staircase encoding the two are identical."""
+        ar_k = torch.arange(self._K, device=self.device)
+        ar_l = torch.arange(self._L, device=self.device)
+        kk = torch.as_tensor(kk, device=self.device).reshape(-1, 1)
+        ll = torch.as_tensor(ll, device=self.device).reshape(-1, 1)
+        x_mask = (ar_k[None, :] < kk).float().repeat_interleave(self._nx, dim=-1)
+        z_mask = (ar_l[None, :] < ll).float().repeat_interleave(self._nyz, dim=-1)
         return x_mask, z_mask
 
     # Added to incorporate (k, l) task sampling to enable variable (k, l):
@@ -202,7 +249,8 @@ class ATEMPO:
         return (enc, x_mask, z_mask)."""
         idx = torch.randint(0, len(self._task_encs), (n,), device=self.device)
         enc = self._task_encs[idx]
-        x_mask, z_mask = self._input_masks(enc)
+        kl = self._task_kl[idx]
+        x_mask, z_mask = self._masks_from_kl(kl[:, 0], kl[:, 1])
         return enc, x_mask, z_mask
 
     # Original Implementation - Now not needed
@@ -254,14 +302,12 @@ class ATEMPO:
         self._K, self._L = k, l
         self._nx = Xt.shape[1] // k    # per-lag source dimension Nx
         self._nyz = Zt.shape[1] // l   # per-lag target dimension Ny
-        tasks = [
-            build_lag_encoding(kk, ll, k, l)
-            for kk in range(0, k + 1)
-            for ll in range(1, l + 1)
-        ]
+        kls = [(kk, ll) for kk in range(0, k + 1) for ll in range(1, l + 1)]
         if self.approach == "joint":
-            tasks.append(build_lag_encoding(0, 0, k, l))  # marginal score of Y
+            kls.append((0, 0))                           # marginal score of Y
+        tasks = [build_lag_encoding(kk, ll, k, l, self.encoding) for kk, ll in kls]
         self._task_encs = torch.tensor(tasks, device=self.device)
+        self._task_kl = torch.tensor(kls, device=self.device, dtype=torch.long)
 
         if self.hidden is None:
             # Width heuristic from the MINDE reference implementation
@@ -279,7 +325,7 @@ class ATEMPO:
         self.net = ScoreNet(
             Yt.shape[1], Xt.shape[1], Zt.shape[1],
             hidden=hidden, n_blocks=self.n_blocks, time_dim=self.time_dim,
-            enc_dim=1 + k + l,
+            enc_dim=encoding_dim(k, l, self.encoding),
             # Added: condition on series time so one fit gives TE(k, l, t)
             series_time=self.series_time,
             series_scale=self.series_scale,
@@ -346,9 +392,9 @@ class ATEMPO:
 
         def run(kk, ll):
             enc = torch.tensor(
-                build_lag_encoding(kk, ll, self._K, self._L), device=self.device
+                build_lag_encoding(kk, ll, self._K, self._L, self.encoding), device=self.device
             )
-            x_mask, z_mask = self._input_masks(enc)
+            x_mask, z_mask = self._masks_from_kl(kk, ll)
             return net(y_t, x * x_mask, z * z_mask, t, enc.expand(b, -1),
                        t_series)
 

@@ -1,6 +1,6 @@
 """Lag profiles on WEATHER-5K for every classical / neural TE baseline.
 
-Output schema matches results/w5k/matched/ exactly (profile, k_grid, source,
+Output schema matches results/weather5k/matched/ exactly (profile, k_grid, source,
 target, method, cond_l, ramp, seconds), so w5k_core.matched_profile reads these
 with no special casing and they drop straight into the estimator comparison.
 
@@ -53,7 +53,7 @@ GRID67 = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,26,30,
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--npz", type=Path, default=Path("results/w5k/stations_300.npz"))
+    p.add_argument("--npz", type=Path, default=Path("results/weather5k/stations_300.npz"))
     p.add_argument("--methods", nargs="+",
                    default=["liang", "pcmi", "dtw"],
                    choices=["liang", "pcmi", "npeet", "dtw",
@@ -67,7 +67,7 @@ def main():
     p.add_argument("--dtw-band", type=int, default=400,
                    help="Sakoe-Chiba half-width; must exceed --max-k")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--out", type=Path, default=Path("results/w5k/baselines_sweep"))
+    p.add_argument("--out", type=Path, default=Path("results/weather5k/baselines"))
     p.add_argument("--full-grid", action="store_true",
                    help="run npeet/ccmi/njee on all 1..max_k lags instead of GRID67 "
                         "(~5x the cost; NPEET is degenerate at large k, see above)")

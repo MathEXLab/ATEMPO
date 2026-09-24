@@ -50,8 +50,8 @@ scalar. The leading principal components carry template phrasing, not content:
 PC6 correlates 0.48 with the described direction and PC9 correlates 0.37 with
 magnitude, while the best within the first four PCs is 0.26 and 0.10.
 
-    python experiments/mmtt-bench.py --out results/mmtt
-    python experiments/mmtt-bench.py --conditions correct --lags 1 2 3 --out results/mmtt
+    python experiments/mmtt-bench.py --out results/mmtt/main
+    python experiments/mmtt-bench.py --conditions correct --lags 1 2 3 --out results/mmtt/main
 """
 
 from __future__ import annotations
@@ -435,7 +435,7 @@ def main() -> None:
     p.add_argument("--detect", action="store_true", help="stage 1 (GPU)")
     p.add_argument("--forecast", action="store_true", help="stage 2 (CPU)")
     p.add_argument("--tag", default="", help="suffix for this shard's CSV")
-    p.add_argument("--out", type=Path, default=Path("results/mmtt"))
+    p.add_argument("--out", type=Path, default=Path("results/mmtt/main"))
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     if not (args.detect or args.forecast):

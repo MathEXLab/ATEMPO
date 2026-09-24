@@ -85,7 +85,7 @@ def main() -> None:
                    help="the ABLATION: the same single fit WITHOUT series_time, "
                         "so the expectation is local but the density is pooled")
     p.add_argument("--tag", default="")
-    p.add_argument("--out", type=Path, default=Path("results/window_breakdown"))
+    p.add_argument("--out", type=Path, default=Path("results/synthetic/windows"))
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 

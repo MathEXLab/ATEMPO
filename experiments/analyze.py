@@ -12,8 +12,8 @@ Reads every shard produced by run_benchmark.py and writes three tidy CSVs:
 and prints the headline tables. The notebook reads these CSVs — it does not
 recompute anything.
 
-    python experiments/analyze.py --bench results/bench
-    python experiments/analyze.py --bench results/bench --quiet   # CSVs only
+    python experiments/analyze.py --bench results/synthetic/bench
+    python experiments/analyze.py --bench results/synthetic/bench --quiet   # CSVs only
 """
 
 from __future__ import annotations
@@ -161,7 +161,7 @@ def dim_split(summary, methods=None, direction="causal"):
     * **Equal weight per system, not per row.** Averaged within a system over
       seeds first, then across systems, so a system that happens to have more
       seeds does not dominate.
-    * **Strict intersection of systems.** The arms in `results/bench` were run
+    * **Strict intersection of systems.** The arms in `results/synthetic/bench` were run
       at different times over different `--systems` selections, so the methods
       do NOT all cover the same systems -- `baselines2` ran the full registry
       while the older arms ran a subset. Comparing raw per-method means would
@@ -258,7 +258,7 @@ def report(summary):
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--bench", type=Path, default=Path("results/bench"))
+    p.add_argument("--bench", type=Path, default=Path("results/synthetic/bench"))
     p.add_argument("--out", type=Path, default=None, help="defaults to <bench>")
     p.add_argument("--quiet", action="store_true", help="write CSVs, skip tables")
     args = p.parse_args()

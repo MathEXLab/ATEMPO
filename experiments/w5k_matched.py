@@ -1,6 +1,6 @@
 """TENDE (per-cell) and MINE on the SAME pooled data as the amortized TE fits.
 
-Why this exists: results/w5k/baselines/ already holds var and MINE profiles, but
+Why this exists: an earlier baseline sweep already held VAR and MINE profiles, but
 they were fit on 4 concatenated station series while the TE profiles used windows
 pooled across all 300 stations, and MINE covered only 61 of the 336 lags. Any
 difference there is the data and the grid as much as the estimator, so those
@@ -50,7 +50,7 @@ K_GRID = sorted(set(
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--npz", type=Path, default=Path("results/w5k/stations_300.npz"))
+    p.add_argument("--npz", type=Path, default=Path("results/weather5k/stations_300.npz"))
     p.add_argument("--method", choices=["tende", "mine"], default="tende")
     p.add_argument("--max-k", type=int, default=336)
     p.add_argument("--cond-l", type=int, default=24)
@@ -67,7 +67,7 @@ def main():
     p.add_argument("--n-samples-override", type=int, default=0)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--shard", default="0/1")
-    p.add_argument("--out", type=Path, default=Path("results/w5k/matched"))
+    p.add_argument("--out", type=Path, default=Path("results/weather5k/matched"))
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     si, ns = (int(v) for v in a.shard.split("/"))

@@ -36,7 +36,7 @@ per-cell method of the original paper). Result files use the method strings `ATE
 | `experiments/` (other) | the scripts the drivers call, each documented in its docstring, and `weather5k.patch` for the benchmark repo |
 | `notebooks/paper_results.ipynb` | **every table and figure in the paper**, regenerated from `results/` |
 | `tests/` | unit tests (exact ground-truth values, encoding collapse at k = l = 1, estimator sanity) |
-| `results/` | outputs (git-ignored); `results/paper_tables/` and `results/paper_figs/` are what the notebook writes |
+| `results/` | outputs (git-ignored), one subtree per driver: `synthetic/`, `mmtt/`, `weather5k/`; `paper_tables/` and `paper_figs/` are what the notebook writes |
 | `MMTT-Bench/`, `WEATHER-5K/` | the two external benchmarks, cloned here (git-ignored) |
 
 Systems: `flat_linear`, `flat_joint` (the TENDE paper's processes), `lag_linear_m3_d4`,

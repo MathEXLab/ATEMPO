@@ -19,7 +19,7 @@ index 253f2cc..f355431 100644
 +        self.station_names = sorted(glob.glob(f'{self.root_path}/global_weather_stations/*.csv'))
 +        # Optional station subset, so a run can be restricted to exactly the
 +        # stations an offline analysis used. The file holds one station id per
-+        # line (the CSV stem), as written from results/w5k/stations_300.npz.
++        # line (the CSV stem), as written from results/weather5k/stations_300.npz.
 +        sub = os.environ.get('W5K_STATION_LIST', '')
 +        if sub:
 +            keep = set(Path(sub).read_text().split())

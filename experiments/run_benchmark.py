@@ -14,10 +14,10 @@ cards with enough free memory, refills as jobs finish, and skips shards whose
 output already exists (so it resumes after any interruption).
 
     # everything: 3 arms x 8 systems x 5 seeds
-    python experiments/run_benchmark.py --out results/bench
+    python experiments/run_benchmark.py --out results/synthetic/bench
 
     # just our method and the baselines (skip the expensive ablation)
-    python experiments/run_benchmark.py --arms amortized baselines --out results/bench
+    python experiments/run_benchmark.py --arms amortized baselines --out results/synthetic/bench
 
     # see the plan without running it
     python experiments/run_benchmark.py --dry-run
@@ -26,7 +26,7 @@ Cost note: `fixed` retrains for every cell in both directions (2*K*L fits),
 so it is ~K*L times more expensive than `amortized` — at K=6, L=3 that is
 ~3.5 GPU-hours per system-seed versus ~12 minutes.
 
-Then: python experiments/analyze.py --bench results/bench
+Then: python experiments/analyze.py --bench results/synthetic/bench
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ ARMS = {
     "fixed": ["TENDE"],
     # `agm` was dropped from this arm: it performs too badly to be worth the
     # compute (4.2 min/shard at K=6, and it returns NaN outright on every K=30
-    # long-delay system). Past agm matrices are still in results/bench.
+    # long-delay system). Past agm matrices are still in results/synthetic/bench.
     # `liang` is not a TE estimate at all (a rate) and `pcmi` is a lower bound;
     # see NOT_TE_ESTIMAND in atempo/baselines.py. analyze.py keeps liang out of
     # the accuracy tables and compares both on lag recovery and cost.
@@ -102,7 +102,7 @@ def main() -> None:
     p.add_argument("--min-free-mb", type=int, default=4000)
     p.add_argument("--poll-seconds", type=int, default=60)
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--out", type=Path, default=Path("results/bench"))
+    p.add_argument("--out", type=Path, default=Path("results/synthetic/bench"))
     args = p.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)

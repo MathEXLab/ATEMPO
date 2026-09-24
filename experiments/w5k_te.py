@@ -117,7 +117,7 @@ def pooled_windows(X, rows, tnorm, i, j, max_k, max_l, n_target, rng):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--npz", type=Path, default=Path("results/w5k/stations_300.npz"))
+    p.add_argument("--npz", type=Path, default=Path("results/weather5k/stations_300.npz"))
     p.add_argument("--max-k", type=int, default=336)
     p.add_argument("--max-l", type=int, default=24)
     p.add_argument("--epochs", type=int, default=300)
@@ -137,7 +137,7 @@ def main():
                    help="doy: a readout window is a SEASON pooled over years; "
                         "chrono: a readout window is an epoch of the 8-year span")
     p.add_argument("--shard", default="0/1")
-    p.add_argument("--out", type=Path, default=Path("results/w5k/te"))
+    p.add_argument("--out", type=Path, default=Path("results/weather5k/te_h256"))
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     si, ns = (int(v) for v in a.shard.split("/"))

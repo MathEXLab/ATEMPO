@@ -2,13 +2,13 @@
 
 Reproduces all reported numbers at pred_len 168, max_k 336, all five variables,
 raw and corrected, under one criterion (standardised-pooled lambda -- see
-w5k_core.choose_lambda). Writes results/w5k/final/*.csv; the notebook reads only
+w5k_core.choose_lambda). Writes results/weather5k/ridge/*.csv; the notebook reads only
 that directory and produces every figure and table from it.
 
 NOT run here, because they are expensive and cached:
     w5k_build.py     station subsample -> stations_300.npz
-    w5k_te.py        ATEMPO fits       -> results/w5k/te_*/
-    w5k_matched.py   MINE / TENDE fits -> results/w5k/matched/
+    w5k_te.py        ATEMPO fits       -> results/weather5k/te_*/
+    w5k_matched.py   MINE / TENDE fits -> results/weather5k/matched/
 This driver consumes their outputs. Re-running it reproduces every table without
 refitting any estimator.
 
@@ -48,14 +48,14 @@ def geometric(kind, nb, hi=HORIZON):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--npz", type=Path, default=Path("results/w5k/stations_300.npz"))
-    p.add_argument("--te-dir", default="results/w5k/te_h128_e150")
-    p.add_argument("--matched-dir", default="results/w5k/matched")
-    p.add_argument("--baselines-dir", default="results/w5k/baselines_sweep")
+    p.add_argument("--npz", type=Path, default=Path("results/weather5k/stations_300.npz"))
+    p.add_argument("--te-dir", default="results/weather5k/te_h128")
+    p.add_argument("--matched-dir", default="results/weather5k/matched")
+    p.add_argument("--baselines-dir", default="results/weather5k/baselines")
     p.add_argument("--pred-len", type=int, default=168)
     p.add_argument("--n-random", type=int, default=20)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--out", type=Path, default=Path("results/w5k/final"))
+    p.add_argument("--out", type=Path, default=Path("results/weather5k/ridge"))
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
 
@@ -108,8 +108,8 @@ def main():
     mid = [n for n, k in enumerate(kg) if 150 <= k <= 300]
     ramp = lambda d: float(np.mean(d[-4:]) / (np.mean(np.abs(d[mid])) + 1e-12))
     rrow = []
-    for d_, lab in (("results/w5k/te_h128_e150", "ATEMPO h128"),
-                    ("results/w5k/te", "ATEMPO h256")):
+    for d_, lab in (("results/weather5k/te_h128", "ATEMPO h128"),
+                    ("results/weather5k/te_h256", "ATEMPO h256")):
         for f in sorted(glob.glob(f"{d_}/te_*.npz")):
             z = np.load(f)
             c = z["global_kl"][:HORIZON, 3][kg - 1]

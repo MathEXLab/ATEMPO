@@ -1,17 +1,17 @@
 """Re-score the WEATHER-5K ridge lag sets in MSE as well as MAE.
 
-results/w5k/final/*.csv hold test MAE only. The paper's Table 1 reports the
+results/weather5k/ridge/*.csv hold test MAE only. The paper's Table 1 reports the
 benchmark's normalised MSE, so the ridge budget-sweep panel needs the same
 metric. This re-solves exactly the lag sets used by that panel (reference,
 random draws, geometric grids and the raw estimator rankings from
-final_bl/all_lagsets.csv, both candidate pools: the full 336-lag pool and the
+final/all_lagsets.csv, both candidate pools: the full 336-lag pool and the
 designed 67-lag grid used by the estimators that were intractable on the full
 pool) with the same ridge, the same lambda
 criterion and the same test rows as experiments/w5k_final.py, and writes per
 variable MAE and MSE plus the benchmark-normalised MSE
 (mean over variables of MSE_v / sigma_v^2 with the loader's fixed sigma).
 
-    python experiments/w5k_rescore_mse.py            # -> results/w5k/final/panel_c_scores.csv
+    python experiments/w5k_rescore_mse.py            # -> results/weather5k/ridge/panel_c_scores.csv
 """
 from __future__ import annotations
 
@@ -78,12 +78,12 @@ def score_many_mse(X, mu, sd, A, B, V, Bv, yvar, rows, pred, lag_sets, workers=2
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--npz", type=Path, default=Path("results/w5k/stations_300.npz"))
-    p.add_argument("--lagsets", type=Path, default=Path("results/w5k/final_bl/all_lagsets.csv"))
+    p.add_argument("--npz", type=Path, default=Path("results/weather5k/stations_300.npz"))
+    p.add_argument("--lagsets", type=Path, default=Path("results/weather5k/ridge/all_lagsets.csv"))
     p.add_argument("--workers", type=int, default=24)
-    p.add_argument("--out", type=Path, default=Path("results/w5k/final/panel_c_scores.csv"))
+    p.add_argument("--out", type=Path, default=Path("results/weather5k/ridge/panel_c_scores.csv"))
     p.add_argument("--pred_len", type=int, default=168)
-    p.add_argument("--extra-profiles", type=Path, default=Path("results/w5k/baselines_full"),
+    p.add_argument("--extra-profiles", type=Path, default=Path("results/weather5k/baselines_full"),
                    help="dir of full-grid npz profiles (npeet/ccmi/njee); their raw top-n lag sets "
                         "are added on the full pool, keyed raw|<n>|<NAME> like the driver's")
     a = p.parse_args()
@@ -108,9 +108,9 @@ def main():
                                   budget=nb, n_lags=nb, lags=" ".join(map(str, lags))))
             print(f"  extra {name}: full-grid profile over {n} pairs -> raw top-n sets added", flush=True)
     # ---- 48-lag (240-feature) sets for every full-pool selector, random null and grids ----
-    profiles = {"ATEMPO": amortized_profile("results/w5k/te")[:2]}
-    for prefix, d_, name in (("mine_full", "results/w5k/matched", "MINE"), ("pcmi", "results/w5k/baselines_sweep", "PCMI"),
-                             ("liang", "results/w5k/baselines_sweep", "Liang"), ("dtw", "results/w5k/baselines_sweep", "DTW"),
+    profiles = {"ATEMPO": amortized_profile("results/weather5k/te_h256")[:2]}
+    for prefix, d_, name in (("mine_full", "results/weather5k/matched", "MINE"), ("pcmi", "results/weather5k/baselines", "PCMI"),
+                             ("liang", "results/weather5k/baselines", "Liang"), ("dtw", "results/weather5k/baselines", "DTW"),
                              ("npeet", a.extra_profiles, "NPEET"), ("ccmi", a.extra_profiles, "CCMI"), ("njee", a.extra_profiles, "NJEE")):
         v, g, n = matched_profile(str(d_), prefix)
         if v is not None and len(g) == HORIZON:

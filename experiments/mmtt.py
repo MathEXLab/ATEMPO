@@ -7,17 +7,17 @@ three text variants plus a time-shuffled null give graded controls.
 Stages (resumable):
 
   detect     ATEMPO on the four text conditions, planted lags 1 2 3 5, 3 seeds
-               -> results/mmtt/                       (notebook 5.2)
+               -> results/mmtt/main/                       (notebook 5.2)
   forecast   ridge forecast from the detected / planted / default / random lag
-               -> results/mmtt/mmtt_forecast.csv, mmtt_lag_curve.csv   (5.3)
+               -> results/mmtt/main/mmtt_forecast.csv, mmtt_lag_curve.csv   (5.3)
   lag46      planted lags 4 and 6 (detect + forecast)
-               -> results/mmtt_lag46/                 (5.3)
+               -> results/mmtt/lag46/                 (5.3)
   dims       embedding-dimension trade-off (PCA 8 and 16)
-               -> results/mmtt_d8/, results/mmtt_d16/ (5.4)
+               -> results/mmtt/dim8/, results/mmtt/dim16/ (5.4)
   direction  shift-equivariance: forward and reverse direction
-               -> results/mmtt_dir/, results/mmtt_dir2/  (5.5)
+               -> results/mmtt/direction/, results/mmtt/direction_null/  (5.5)
   baselines  every estimator on correct / shuffled text, lags 1..6, 3 seeds
-               -> results/mmtt_baselines/             (2.1, 5.1)
+               -> results/mmtt/baselines/             (2.1, 5.1)
   all        everything above.
 
     python experiments/mmtt.py all --gpus 0 1 2 3
@@ -44,15 +44,15 @@ def run(cmd, gpu=None):
 
 
 def stage_detect(a):
-    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--lags", "1", "2", "3", "5", "--seeds", "3", "--out", "results/mmtt"], gpu=a.gpus[0])
+    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--lags", "1", "2", "3", "5", "--seeds", "3", "--out", "results/mmtt/main"], gpu=a.gpus[0])
 
 
 def stage_forecast(a):
-    run([PY, "-u", "experiments/mmtt-bench.py", "--forecast", "--lags", "1", "2", "3", "5", "--seeds", "3", "--out", "results/mmtt"])
+    run([PY, "-u", "experiments/mmtt-bench.py", "--forecast", "--lags", "1", "2", "3", "5", "--seeds", "3", "--out", "results/mmtt/main"])
 
 
 def stage_lag46(a):
-    common = ["--lags", "4", "6", "--conditions", "correct", "shuffled", "--out", "results/mmtt_lag46", "--tag", "_lag46"]
+    common = ["--lags", "4", "6", "--conditions", "correct", "shuffled", "--out", "results/mmtt/lag46", "--tag", "_lag46"]
     run([PY, "-u", "experiments/mmtt-bench.py", "--detect", *common], gpu=a.gpus[0])
     run([PY, "-u", "experiments/mmtt-bench.py", "--forecast", *common])
 
@@ -60,16 +60,16 @@ def stage_lag46(a):
 def stage_dims(a):
     for i, dim in enumerate((8, 16)):
         run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--dim", str(dim), "--conditions", "correct", "shuffled",
-             "--out", f"results/mmtt_d{dim}"], gpu=a.gpus[i % len(a.gpus)])
+             "--out", f"results/mmtt/dim{dim}"], gpu=a.gpus[i % len(a.gpus)])
 
 
 def stage_direction(a):
     # forward = text -> signal (as in `detect`), reverse = signal -> text. The null must permute the SOURCE in both
-    # directions, so the reverse null is produced by the second call (results/mmtt_dir2), see the notebook text.
-    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--conditions", "correct", "--out", "results/mmtt_dir"], gpu=a.gpus[0])
-    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--reverse", "--conditions", "correct", "--out", "results/mmtt_dir"], gpu=a.gpus[0])
-    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--conditions", "shuffled", "--out", "results/mmtt_dir2"], gpu=a.gpus[0])
-    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--reverse", "--conditions", "shuffled", "--out", "results/mmtt_dir2"], gpu=a.gpus[0])
+    # directions, so the reverse null is produced by the second call (results/mmtt/direction_null), see the notebook text.
+    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--conditions", "correct", "--out", "results/mmtt/direction"], gpu=a.gpus[0])
+    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--reverse", "--conditions", "correct", "--out", "results/mmtt/direction"], gpu=a.gpus[0])
+    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--conditions", "shuffled", "--out", "results/mmtt/direction_null"], gpu=a.gpus[0])
+    run([PY, "-u", "experiments/mmtt-bench.py", "--detect", "--reverse", "--conditions", "shuffled", "--out", "results/mmtt/direction_null"], gpu=a.gpus[0])
 
 
 def stage_baselines(a):
@@ -77,7 +77,7 @@ def stage_baselines(a):
     for i, gpu in enumerate(a.gpus):
         run([PY, "-u", "experiments/mmtt_baselines.py", "--methods", *BASELINES, "--conditions", "correct", "shuffled",
              "--lags", "1", "2", "3", "4", "5", "6", "--seeds", "3", "--shard", f"{i}/{n}", "--tag", f"_g{i}",
-             "--out", "results/mmtt_baselines"], gpu=gpu)
+             "--out", "results/mmtt/baselines"], gpu=gpu)
 
 
 STAGES = {"detect": stage_detect, "forecast": stage_forecast, "lag46": stage_lag46, "dims": stage_dims,

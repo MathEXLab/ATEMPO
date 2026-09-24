@@ -4,16 +4,14 @@ Stages (run in this order; each is resumable and skips finished work):
 
   bench        TE(k, l) matrices for every estimator on the 7 stationary systems
                (5 seeds), then the accuracy / lag-detection tables.
-                 -> results/bench/                    (notebook sections 1, 2, 4.1)
+                 -> results/synthetic/bench/                    (notebook sections 1, 2, 4.1)
   timevarying  per-window lag detection on switch / drift / null (1000-sample windows)
-                 -> results/timevarying/              (section 2)
+                 -> results/synthetic/timevarying/              (section 2)
   windows      detection against window length on the three moving-lag systems,
                every estimator (baselines re-fitted per window; ATEMPO fitted once)
-                 -> results/window_breakdown/, results/window_breakdown_lags/   (sections 3, 4)
+                 -> results/synthetic/windows/   (sections 3, 4)
   forecast     forecast from the detected lags of `windows` on independent realisations
-                 -> results/tv_forecast_fromlags/     (sections 3.1, 6)
-  compute      one amortised fit vs one fit per lag, wall-clock and error
-                 -> results/compute_comparison/       (section 4.2)
+                 -> results/synthetic/forecast/     (sections 3.1, 6)
   all          everything above.
 
     python experiments/synthetic.py bench --gpus 0 1 2 3
@@ -67,14 +65,14 @@ def stage_bench(a):
         for arm in ("amortized", "timeaxis", "baselines", "baselines2") + (("fixed",) if max_k == 6 else ()):
             run([PY, "-u", "experiments/run_benchmark.py", "--arms", arm, "--systems", *systems,
                  "--seeds", "5", "--max-k", str(max_k), "--max-l", "3", "--samples", "10000", "--epochs", "500",
-                 "--gpus", *gpus.split(), "--out", "results/bench"])
-    run([PY, "experiments/analyze.py", "--bench", "results/bench"])
+                 "--gpus", *gpus.split(), "--out", "results/synthetic/bench"])
+    run([PY, "experiments/analyze.py", "--bench", "results/synthetic/bench"])
 
 
 def stage_timevarying(a):
     for m in ["ATEMPO", "ATEMPO lag only (per-window)", "TENDE", "npeet", "mine", "ccmi", "njee", "liang", "pcmi"]:
         run([PY, "-u", "experiments/timevarying_baselines.py", "--systems", *TV_SYSTEMS, "--methods", m,
-             "--n-windows", "8", "--max-k", "8", "--max-l", "3", "--tag", f"_{slug(m)}", "--out", "results/timevarying"],
+             "--n-windows", "8", "--max-k", "8", "--max-l", "3", "--tag", f"_{slug(m)}", "--out", "results/synthetic/timevarying"],
             gpu=a.gpus[0])
 
 
@@ -84,21 +82,18 @@ def stage_windows(a):
     for i, (s, m) in enumerate(jobs):
         extra = ["--timeaxis"] if m == "ATEMPO" else (["--pooled"] if m == "ATEMPO lag only" else [])
         run([PY, "-u", "experiments/window_breakdown.py", "--system", s, "--methods", m, "--windows", "8", "16", "32", "64",
-             "--max-k", "8", "--max-l", "3", *extra, "--tag", f"_{s}_{slug(m)}", "--out", "results/window_breakdown"],
+             "--max-k", "8", "--max-l", "3", *extra, "--tag", f"_{s}_{slug(m)}", "--out", "results/synthetic/windows"],
             gpu=a.gpus[i % len(a.gpus)])
 
 
 def stage_forecast(a):
     run([PY, "-u", "experiments/tv_forecast_from_lags.py", "--systems", *WINDOW_SYSTEMS, "--seeds", "3",
-         "--out", "results/tv_forecast_fromlags"])
+         "--out", "results/synthetic/forecast"])
 
-
-def stage_compute(a):
-    run([PY, "-u", "experiments/compute_comparison.py"], gpu=a.gpus[0])
 
 
 STAGES = {"bench": stage_bench, "timevarying": stage_timevarying, "windows": stage_windows,
-          "forecast": stage_forecast, "compute": stage_compute}
+          "forecast": stage_forecast}
 
 
 def main():

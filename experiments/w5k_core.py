@@ -24,6 +24,27 @@ VARS = ["TMP", "DEW", "WND_ANGLE", "WND_RATE", "SLP"]
 NV, HORIZON = 5, 336
 LAMBDAS = [1.0, 10.0, 100.0, 1e3, 1e4, 1e5]
 
+# Physical bands of the lag axis (hours), for reading a selected set.
+BANDS = ["persistence", "sub-daily", "diurnal", "synoptic", "weekly", "boundary"]
+
+
+def band_of(l, horizon=HORIZON):
+    """persistence 1-3 h; diurnal = a multiple of 24 h within 1 h; sub-daily the
+    rest below 24 h; weekly 168 h within 8 h; boundary the last 8 lags (329-336 h
+    on the 336-h axis), where the amortised profile carries its ramp artefact;
+    synoptic everything else."""
+    if l <= 3:
+        return "persistence"
+    if l > horizon - 8:
+        return "boundary"
+    if l % 24 in (0, 1, 23):
+        return "diurnal"
+    if l < 24:
+        return "sub-daily"
+    if abs(l - 168) <= 8:
+        return "weekly"
+    return "synoptic"
+
 
 # ------------------------------------------------------------------ profiles
 def amortized_profile(te_dir, l_index=3, horizon=HORIZON):

@@ -99,7 +99,7 @@ def main() -> None:
     p.add_argument("--max-l", type=int, default=2)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--tag", default="")
-    p.add_argument("--out", type=Path, default=Path("results/timevarying"))
+    p.add_argument("--out", type=Path, default=Path("results/synthetic/timevarying"))
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 

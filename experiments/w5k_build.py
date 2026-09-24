@@ -32,7 +32,7 @@ def main():
     p.add_argument("--tag", default=None)
     p.add_argument("--exclude", type=Path, default=None,
                    help="npz whose `names` are held out of the draw")
-    p.add_argument("--out", type=Path, default=Path("results/w5k"))
+    p.add_argument("--out", type=Path, default=Path("results/weather5k"))
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
 

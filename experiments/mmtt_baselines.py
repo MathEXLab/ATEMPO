@@ -114,7 +114,7 @@ def main() -> None:
     p.add_argument("--reverse", action="store_true", help="signal -> text")
     p.add_argument("--shard", default="0/1")
     p.add_argument("--tag", default="")
-    p.add_argument("--out", type=Path, default=Path("results/mmtt_baselines"))
+    p.add_argument("--out", type=Path, default=Path("results/mmtt/baselines"))
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     shard_i, n_shards = (int(v) for v in args.shard.split("/"))
