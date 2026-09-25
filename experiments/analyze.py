@@ -40,25 +40,37 @@ from atempo.baselines import (  # noqa: E402
 )
 from atempo.metrics import (  # noqa: E402
     characterize,
-    conditioning_sensitivity,
     diagnostics,
     directional_asymmetry,
     lag_spectrum,
 )
+try:                                   # dropped from atempo.metrics; only properties.csv used it
+    from atempo.metrics import conditioning_sensitivity  # noqa: E402
+except ImportError:
+    conditioning_sensitivity = None
 
 ARM_OF = {"ATEMPO lag only": "amortized", "TENDE": "fixed"}
 
 # The methods that cover the whole suite, so an intersection over them keeps
-# the long-delay mean-blind systems. Excludes `agm` (NaN at K=30) and
-# `TENDE` (never ran K=30); see the note in main().
+# the long-delay mean-blind systems. Excludes `agm` (NaN at K=30); TENDE is
+# listed separately because its K=30 runs (90 fits per seed) came last.
 WIDE_METHODS = ["ATEMPO lag only", "ATEMPO", "mine", "npeet",
                 "njee", "ccmi", "pcmi"]
 
 
 def load(bench: Path) -> list[dict]:
-    recs = []
+    """Every matrix under the bench, restricted to the systems in the registry:
+    result folders may hold systems that were dropped from the paper."""
+    from atempo_datasets import REGISTRY
+    recs, skipped = [], set()
     for f in sorted(bench.glob("*/matrices.json")):
-        recs.extend(json.load(open(f)))
+        for r in json.load(open(f)):
+            if r["system"] in REGISTRY:
+                recs.append(r)
+            else:
+                skipped.add(r["system"])
+    if skipped:
+        print(f"skipping systems not in the registry: {sorted(skipped)}")
     return recs
 
 
@@ -94,10 +106,10 @@ def build_properties(recs: list[dict]) -> list[dict]:
         M, Myx, G = (np.array(r[k], float) for k in ("M_xy", "M_yx", "M_gt"))
         est = dict(**{f"spectrum_{k}": v for k, v in lag_spectrum(M).items()},
                    **{f"diag_{k}": v for k, v in diagnostics(M).items()},
-                   **{f"cond_{k}": v for k, v in conditioning_sensitivity(M).items()},
+                   **({f"cond_{k}": v for k, v in conditioning_sensitivity(M).items()} if conditioning_sensitivity else {}),
                    **{f"asym_{k}": v for k, v in directional_asymmetry(M, Myx).items()})
         gt = dict(**{f"spectrum_{k}": v for k, v in lag_spectrum(G).items()},
-                  **{f"cond_{k}": v for k, v in conditioning_sensitivity(G).items()})
+                  **({f"cond_{k}": v for k, v in conditioning_sensitivity(G).items()} if conditioning_sensitivity else {}))
         for key, value in est.items():
             rows.append(dict(system=r["system"], method=r["method"], seed=r["seed"],
                              metric=key, value=value, truth=gt.get(key),
@@ -281,8 +293,8 @@ def main() -> None:
         # Two intersections, because two methods cover less of the suite than
         # the rest and each would silently shrink the comparison:
         #   agm          returns NaN outright on the K=30 long-delay systems
-        #   TENDE  never ran them -- ~K*L times the cost, not runnable
-        #                at --max-k 30 (README), 207 min/shard at K=6
+        #   TENDE  covers them too, but at ~K*L times the cost (about 15 h per
+        #                (system, seed) at K=30), so it is reported separately
         # The headline table therefore drops both, which keeps the mean-blind
         # systems (lag_sq_m20, lag_vol_m20) in the pool -- they are the ones
         # that discriminate, so losing them would flatter the linear methods.

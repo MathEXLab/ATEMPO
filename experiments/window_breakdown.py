@@ -46,6 +46,11 @@ def build(seed=0, system="switch"):
                  rank the lags at all (SUMMARY §4.11). This is the version where
                  the comparison is actually informative.
     """
+    if system in ("drift", "null"):
+        # the other two time-varying systems, exactly as the 1000-sample-window experiment builds them
+        from experiments.timevarying_baselines import make
+        src, tgt, _ = make(system, seed)
+        return src, tgt
     if system == "switch":
         x1, y1 = lagged_linear_gaussian_system(N // 2, couplings={2: C}, by=BY, seed=seed)
         x2, y2 = lagged_linear_gaussian_system(N // 2, couplings={5: C}, by=BY, seed=seed + 1)
@@ -78,9 +83,13 @@ def main() -> None:
     p.add_argument("--max-k", type=int, default=8)
     p.add_argument("--max-l", type=int, default=2)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--system", default="switch", choices=["switch", "switch_sq", "switch_sq_wk"])
+    p.add_argument("--system", default="switch", choices=["switch", "switch_sq", "switch_sq_wk", "drift", "null"])
     p.add_argument("--timeaxis", action="store_true",
                    help="run the time-conditioned model: ONE fit, all window counts")
+    p.add_argument("--fit-once", action="store_true",
+                   help="the baselines' OTHER route: fit each method ONCE on the whole "
+                        "recording (the same data the time-conditioned model sees) and "
+                        "apply its single detected lag to every window")
     p.add_argument("--pooled", action="store_true",
                    help="the ABLATION: the same single fit WITHOUT series_time, "
                         "so the expectation is local but the density is pooled")
@@ -91,7 +100,8 @@ def main() -> None:
 
     from atempo.metrics import marginal_gains
     src, tgt = build(args.seed, args.system)
-    truth = lambda c: 2 if c < N // 2 else 5
+    truth = {"null": (lambda c: 3), "drift": (lambda c: int(round(2 + 3 * c / (N - 1))))}.get(
+        args.system, lambda c: 2 if c < N // 2 else 5)          # planted lag at the window centre
     rows = []
 
     if args.pooled or args.timeaxis:
@@ -127,6 +137,33 @@ def main() -> None:
                              detected=";".join(map(str, ks))))
             print(f"  {_name:16s}{nw:3d} windows ({len(Y)//nw:5d} samples) "
                   f"{hits:3d}/{nw:<3d} = {hits/nw:.2f}", flush=True)
+    elif args.fit_once:
+        # The reviewer's retort to the time axis is "give the baselines the whole
+        # record too". This arm does exactly that: ONE detection per method on all
+        # N samples, then that single lag is scored against the truth at every
+        # window centre, for every window count. A method with no time axis can
+        # only ever be right in the windows whose planted lag happens to match
+        # its global answer, so on `switch` the ceiling is 0.5.
+        from experiments.timevarying_baselines import detect_window
+        for meth in args.methods:
+            t0 = time.time()
+            k_hat, _ = detect_window(meth, src, tgt, args.max_k, args.max_l, args.seed)
+            mins = (time.time() - t0) / 60
+            name = f"{meth} (fit once)"
+            print(f"  {name:28s} global lag {k_hat}  ({mins:.1f} min, 1 fit)", flush=True)
+            for nw in args.windows:
+                edges = np.linspace(0, len(src), nw + 1).astype(int)
+                hits = sum(int(k_hat) == truth((int(lo) + int(hi)) // 2)
+                           for lo, hi in zip(edges[:-1], edges[1:]))
+                rows.append(dict(system=args.system, method=name, n_windows=nw,
+                                 win_len=len(src) // nw, correct=hits, total=nw,
+                                 rate=hits / nw, n_fits=1, minutes=mins,
+                                 detected=";".join([str(int(k_hat))] * nw)))
+                print(f"  {name:28s}{nw:3d} windows ({len(src)//nw:5d} samples) "
+                      f"{hits:3d}/{nw:<3d} = {hits/nw:.2f}", flush=True)
+            with open(args.out / f"wb{args.tag}.csv", "w", newline="") as f:
+                wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+                wr.writeheader(); wr.writerows(rows)
     else:
         from experiments.timevarying_baselines import detect_window
         for meth in args.methods:

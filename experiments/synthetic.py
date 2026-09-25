@@ -62,7 +62,7 @@ def stage_bench(a):
     # arms: `fixed` is TENDE (one fit per cell, K=6 only); `amortized` and `timeaxis` are the two ATEMPO arms;
     # the K=30 mean-blind systems are run at max_k 30 so their delay is inside the grid.
     for systems, max_k in ((STATIONARY[:5], 6), (STATIONARY[5:], 30)):
-        for arm in ("amortized", "timeaxis", "baselines", "baselines2") + (("fixed",) if max_k == 6 else ()):
+        for arm in ("amortized", "timeaxis", "baselines", "baselines2", "fixed"):   # fixed = TENDE, ~15 h per (system, seed) at K=30
             run([PY, "-u", "experiments/run_benchmark.py", "--arms", arm, "--systems", *systems,
                  "--seeds", "5", "--max-k", str(max_k), "--max-l", "3", "--samples", "10000", "--epochs", "500",
                  "--gpus", *gpus.split(), "--out", "results/synthetic/bench"])
@@ -70,7 +70,7 @@ def stage_bench(a):
 
 
 def stage_timevarying(a):
-    for m in ["ATEMPO", "ATEMPO lag only (per-window)", "TENDE", "npeet", "mine", "ccmi", "njee", "liang", "pcmi"]:
+    for m in ["ATEMPO", "ATEMPO lag only (per-window)", "TENDE", "npeet", "mine", "ccmi", "njee", "liang", "pcmi", "dtw"]:
         run([PY, "-u", "experiments/timevarying_baselines.py", "--systems", *TV_SYSTEMS, "--methods", m,
              "--n-windows", "8", "--max-k", "8", "--max-l", "3", "--tag", f"_{slug(m)}", "--out", "results/synthetic/timevarying"],
             gpu=a.gpus[0])
