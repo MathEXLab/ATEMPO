@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATEMPO: Amortized Transfer Entropy Model Per-lag Over-time</title>
+<meta name="description" content="ATEMPO is a diffusion-based transfer entropy estimator amortized over lags and time: one fit returns the whole surface TE(k, l, t).">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ======================================================================
+     EDIT ME: every link and name on the page comes from this block.
+     Leave a value as "" and its button shows as "coming soon".
+     ====================================================================== -->
+<script>
+window.SITE = {
+  paperUrl: "https://arxiv.org/abs/2610.36536",            // e.g. "https://arxiv.org/abs/XXXX.XXXXX" or "assets/paper.pdf"
+  codeUrl:  "https://github.com/MathEXLab/ATEMPO",
+  youtubeId: "https://youtu.be/yDMLPTKZv70",           // the part after "watch?v=", e.g. "dQw4w9WgXcQ"
+  // One entry per author. "aff" lists that author's affiliations by number (1 = the first entry
+  // of "affiliations" below). "url" is optional and makes the name a link to their homepage.
+  // e.g. {name: "First Author", aff: [1, 2], url: "https://..."}
+  authors: [
+    {name: "Emma Andrews", aff: [1]},
+    {name: "Konstantinos Kontras", aff: [2,3]},
+    {name: "Keane Ong", aff: [1,3]},
+    {name: "Maarten De Vos", aff: [2]},
+    {name: "Gianmarco Mengaldo", aff: [1]},
+  ],
+  // e.g. ["Department, University A", "Institute B", "Company C"]
+  affiliations: ["National University of Singapore", "KU Leuven", "MIT"],
+  venue: "Submitted to ICLR 2027",               // e.g. "ICLR 2027"
+  bibtex: "@article{andrews2026atempo,title={ATEMPO: Amortized Transfer Entropy Model Per-lag Over-Time},author={Andrews, Emma and Kontras, Konstantinos and Ong, Keane and De Vos, Maarten and Mengaldo, Gianmarco},journal={arXiv preprint arXiv:2610.36536},year={2026}}"               // full BibTeX entry; the Cite section stays hidden while this is empty
+};
+</script>
+
+<nav class="topnav" aria-label="Sections">
+  <a class="brand" href="#top">ATEMPO</a>
+  <div class="navlinks">
+    <a href="#method">Method</a>
+    <a href="#explore">Delay profile</a>
+    <a href="#moving">Moving lags</a>
+    <a href="#results">Results</a>
+    <a href="#video">Video</a>
+    <a href="#start">Quick start</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <p class="eyebrow" id="venue"></p>
+  <h1>ATEMPO</h1>
+  <p class="subtitle"><b>A</b>mortized <b>T</b>ransfer <b>E</b>ntropy <b>M</b>odel <b>P</b>er-lag <b>O</b>ver-time</p>
+  <p class="authors" id="authors"></p>
+  <p class="affil" id="affil"></p>
+  <p class="lede">One diffusion model, fitted once, returns transfer entropy at every source lag, every
+  conditioning depth and every position in a recording. Differencing that surface shows
+  <em>when</em> information from one time series reaches another.</p>
+  <div class="cta" id="cta"></div>
+</header>
+
+<main>
+
+<section class="tiles" aria-label="Headline results">
+  <div class="tile"><div class="num">1 fit</div><div class="lab">across source depth, conditioning depth and time position, replacing per-cell estimators which require separate fits for each</div></div>
+  <div class="tile"><div class="num">8.3%</div><div class="lab">mean relative TE error on synthetic systems with exact ground truth, the lowest of seven estimators</div></div>
+  <div class="tile"><div class="num">1.00</div><div class="lab">lag-detection accuracy on a moving lag, at every window length from 1000 down to 125 samples</div></div>
+  <div class="tile"><div class="num">&minus;7.3%</div><div class="lab">improvement in iTransformer MSE on WEATHER-5K, at the benchmark&rsquo;s own input size</div></div>
+</section>
+
+<section id="abstract">
+  <h2>Why delays matter</h2>
+  <p>A source can be strongly predictive at one delay and uninformative at its neighbours. A fixed input
+  window bundles the informative lag together with everything in between. Transfer entropy (TE) can find
+  the delay, because it measures what a source&rsquo;s past says about a target beyond the target&rsquo;s own
+  history. The catch is cost: existing estimators need a separate fit for each source depth <i>k</i> and
+  conditioning depth <i>l</i>, and again for each local window if the delay changes over time.</p>
+  <p>ATEMPO samples <i>k</i> and <i>l</i> during training and conditions on the position <i>t</i> in the
+  recording, so a single score network learns the full surface TE(<i>k</i>, <i>l</i>, <i>t</i>). After
+  training, changing the question changes the model&rsquo;s conditioning and leaves its weights alone.</p>
+</section>
+
+<section id="method">
+  <h2>How it works</h2>
+  <figure class="paperfig" id="archfig">
+    <img src="assets/architecture.png" alt="Overview of ATEMPO: train one shared model over sampled (k, l, t) queries, then query the TE surface after training."
+         onerror="document.getElementById('archfig').hidden = true">
+    <figcaption>Overview. During training the source depth <i>k</i>, conditioning depth <i>l</i> and time
+    position <i>t</i> vary across examples. After training the same network is evaluated with and without the
+    source history; the squared difference between the two predicted noises estimates TE(<i>k</i>, <i>l</i>, <i>t</i>).</figcaption>
+  </figure>
+
+  <div class="steps">
+    <div class="step"><span class="stepn">1</span><h3>Sample a query</h3><p>Each training example draws its own (<i>k</i>, <i>l</i>) and carries its position <i>t</i>.</p></div>
+    <div class="step"><span class="stepn">2</span><h3>Encode it as a mask</h3><p>A mask <b>m</b>(<i>k</i>, <i>l</i>) marks each lag as conditioned on or withheld. Position <i>t</i> enters through the same pathway as diffusion time.</p></div>
+    <div class="step"><span class="stepn">3</span><h3>Train one denoiser</h3><p>One network learns to predict the noise added to the target under every mask.</p></div>
+    <div class="step"><span class="stepn">4</span><h3>Query the surface</h3><p>Two forward passes per cell, with and without the source, give TE. Differencing along <i>k</i> gives the delay profile.</p></div>
+  </div>
+
+  <div class="card widget" id="maskwidget">
+    <div class="widget-head">
+      <h3>Try it: pick a cell of the TE surface</h3>
+      <p class="muted">Click a cell, or use the arrow keys. The two masks below are the only thing that changes between queries.</p>
+    </div>
+    <div class="maskgrid-wrap">
+      <div>
+        <div class="axis-title">TE(<i>k</i>, <i>l</i>) grid, K = 6, L = 3</div>
+        <div class="kl-grid" id="klgrid" role="grid" aria-label="TE surface cells"></div>
+        <div class="axis-note">source depth <i>k</i> &rarr; &nbsp;&middot;&nbsp; conditioning depth <i>l</i> &uarr;</div>
+      </div>
+      <div class="masks">
+        <div class="maskrow"><div class="masklab" id="maskAlab"></div><div class="maskcells" id="maskA"></div></div>
+        <div class="maskrow"><div class="masklab" id="maskBlab"></div><div class="maskcells" id="maskB"></div></div>
+        <div class="legend">
+          <span><i class="sw sw-target"></i> 1 &nbsp;target, noised (its score is learned)</span>
+          <span><i class="sw sw-cond"></i> 0 &nbsp;conditioned on</span>
+          <span><i class="sw sw-held"></i> &minus;1 &nbsp;withheld</span>
+        </div>
+        <p class="formula" id="formula"></p>
+        <p class="muted" id="fitcount"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="explore">
+  <h2>From the TE surface to a delay profile</h2>
+  <p>One fit gives the whole surface TE(<i>k</i>, <i>l</i>, <i>t</i>). Fixing the conditioning depth <i>l</i> and the
+  position <i>t</i> reads out one row of it, and the difference between neighbouring source lags is the delay
+  profile: the information the source adds at exactly lag <i>k</i>.</p>
+  <figure class="paperfig">
+    <picture>
+      <source srcset="assets/surface_to_profile.png" media="(prefers-reduced-motion: reduce)">
+      <img src="assets/surface_to_profile.gif" width="1500" height="600" loading="lazy"
+           alt="Animation in three steps: the TE(k, l, t) surface as a stack of matrices; one row of it at l = 5 and t1 shown as bars, with the difference TE(3) minus TE(2) marked; and the resulting delay profile over the year for temperature to dew point on WEATHER-5K.">
+    </picture>
+    <figcaption>Steps 1 and 2 are a schematic. Step 3 is real: ATEMPO&rsquo;s delay profile from temperature to dew
+    point on WEATHER-5K across the year, from one fit, with the first position in the year traced in red.</figcaption>
+  </figure>
+</section>
+
+<section id="moving">
+  <h2>Finding a lag that moves</h2>
+  <p>Three synthetic systems switch their source-to-target delay from 2 to 5 halfway through an
+  8,000-sample recording. An estimator without a time input can refit in every window, which degrades as
+  windows shrink, or fit once and report a single lag, which cannot beat 0.5. ATEMPO is fitted once on the
+  whole recording and read out per window.</p>
+
+  <figure class="paperfig narrow">
+    <img src="assets/fig3_moving_lag.png" loading="lazy" alt="Bar chart of lag detection accuracy at 125, 250, 500 and 1000 samples per window. ATEMPO, fitted once, is at 1.00 at every window length; the best baseline refitted in every window falls from 0.92 to 0.68 as windows shrink; the best baseline fitted once stays at 0.50.">
+    <figcaption>Lag detection accuracy against window length, mean and standard deviation over the three
+    time-varying systems. Each method reports one lag per window; accuracy is the fraction of windows whose
+    top-ranked lag is the true one. The chart below shows every estimator.</figcaption>
+  </figure>
+
+  <div class="card">
+    <div class="filters">
+      <div class="seg" id="segMetric" role="group" aria-label="Metric"></div>
+      <span class="muted">Compare ATEMPO with:</span>
+      <div class="chips" id="methodChips" role="group" aria-label="Comparison method"></div>
+    </div>
+    <div class="legend" id="winLegend"></div>
+    <div class="chart-wrap" id="winWrap">
+      <svg id="winSvg" viewBox="0 0 900 380" role="img" aria-label="Grouped bar chart of performance against samples per window"></svg>
+      <div class="tip" id="winTip" hidden></div>
+    </div>
+    <p class="note" id="winNote"></p>
+    <details>
+      <summary>Show as a table</summary>
+      <div class="table-scroll"><table id="winTable"></table></div>
+    </details>
+  </div>
+</section>
+
+<section id="results">
+  <h2>Results</h2>
+
+  <h3>Accuracy, lag detection and lag selection</h3>
+  <p class="muted">TE error is mean relative error against exact TE on seven synthetic systems. Lag detection is
+  top-1 accuracy on twelve synthetic systems and on MMTT-Bench. Lag selection is held-out R&sup2; of the same
+  ridge forecaster given each method&rsquo;s five selected lags on three Neural Latents Benchmark tasks.</p>
+  <div class="table-scroll"><table id="t2"></table></div>
+
+  <h3>Forecasting on WEATHER-5K</h3>
+  <p class="muted">Test MSE (benchmark-normalised, mean of five variables) with 48 selected lags &times; 5 variables
+  = 240 input features, the benchmark&rsquo;s input size. &Delta; is against the same model given the most recent
+  48 h. Lags were selected once on 300 stations.</p>
+  <div class="table-scroll"><table id="t1"></table></div>
+
+  <figure class="paperfig">
+    <img src="assets/fig2_weather5k.png" alt="Three panels: ATEMPO delay profile over the year for temperature to dew point; mean delay profile per estimator; forecasting MSE against number of input features." loading="lazy">
+    <figcaption>ATEMPO on WEATHER-5K. (a) Delay profile from temperature to dew point across the year, from one fit.
+    (b) Mean delay profile over the 25 variable pairs for each estimator; darker is more information.
+    (c) Ridge forecasting MSE when each method&rsquo;s top-ranked lags are the inputs.</figcaption>
+  </figure>
+</section>
+
+<section id="video">
+  <h2>Video</h2>
+  <div class="video" id="videoBox"></div>
+</section>
+
+<section id="start">
+  <h2>Quick start</h2>
+<pre><code>from atempo import transfer_entropy_profile, transfer_entropy_over_time
+
+# TE(k, l) for every source depth and conditioning depth, from one fit
+M = transfer_entropy_profile(source, target, max_k=6, max_l=3)            # shape (6, 3)
+
+# TE(k, l, t): the same surface at 8 positions along the recording
+M_t, centres = transfer_entropy_over_time(source, target, max_k=6,
+                                          max_l=3, n_windows=8)           # shape (8, 6, 3)</code></pre>
+  <p>Setup, the experiment drivers and the notebook that regenerates every table and figure are in the
+  <a id="readmeLink" href="#">repository README</a>.</p>
+</section>
+
+<section id="cite" hidden>
+  <h2>Cite</h2>
+  <div class="bib"><button id="copyBib" type="button">Copy</button><pre><code id="bibtex"></code></pre></div>
+</section>
+
+</main>
+
+<footer>
+  <p>ATEMPO builds on <a href="https://arxiv.org/abs/2510.14096">TENDE</a> (Galeano Mu&ntilde;oz et al., AISTATS 2026).
+  Benchmarks: <a href="https://github.com/taohan10200/WEATHER-5K">WEATHER-5K</a>,
+  <a href="https://github.com/MathEXLab/MMTT-Bench">MMTT-Bench</a>,
+  <a href="https://neurallatents.github.io/">Neural Latents Benchmark</a>.</p>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>
