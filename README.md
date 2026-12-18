@@ -1,7 +1,7 @@
 # ATEMPO — Amortized Transfer Entropy Model Per-lag Over-time
 
 Code and experiments for *ATEMPO: Amortized Transfer Entropy Model Per-lag
-Over-time*. One score network, conditioned on a per-lag encoding and on series
+Over-time* (ICLR 2027). One score network, conditioned on a per-lag encoding and on series
 time, returns the whole transfer-entropy surface TE(k, l, t) by forward passes:
 every source depth k, every conditioning depth l, every position t in the
 recording, from a single fit.
@@ -90,3 +90,19 @@ ablation (Table 3), 5 MMTT-Bench, 6 detection rate vs forecast error (Fig. 2),
 `experiments/run_on_your_data.py` is a template: it fits one model, prints the
 TE(k, l) surface and the delay profile, and runs the surrogate-null calibration
 that any in-sample estimate at short lengths needs.
+
+
+## Citation
+
+ATEMPO has been accepted to ICLR 2027 ([OpenReview](https://openreview.net/forum?id=jjps5dC3ZW),
+[arXiv:2610.36536](https://arxiv.org/abs/2610.36536)). Until the proceedings entry is
+available, please cite the preprint:
+
+```bibtex
+@article{andrews2026atempo,
+  title   = {ATEMPO: Amortized Transfer Entropy Model Per-lag Over-Time},
+  author  = {Andrews, Emma and Kontras, Konstantinos and Ong, Keane and De Vos, Maarten and Mengaldo, Gianmarco},
+  journal = {arXiv preprint arXiv:2610.36536},
+  year    = {2026}
+}
+```
