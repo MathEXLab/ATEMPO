@@ -19,10 +19,9 @@ M_t, centres = transfer_entropy_over_time(source, target, max_k=6,    # (W, 6, 3
                                           max_l=3, n_windows=8)
 ```
 
-Naming: the package is `atempo` and the estimator class is `ATEMPO` (`TENDE` is the
-per-cell method of the original paper). Result files use the method strings `ATEMPO`,
+Naming: the package is `atempo` and the estimator class is `ATEMPO`. Result files use the method strings `ATEMPO`,
 `ATEMPO lag only` (the lag-amortised ablation without time conditioning),
-`ATEMPO lag only (per-window)` (the same, refitted per window) and `TENDE`.
+`ATEMPO lag only (per-window)` (the same, refitted per window).
 
 ## Layout
 
@@ -106,3 +105,9 @@ available, please cite the preprint:
   year    = {2026}
 }
 ```
+
+## License
+
+The code in this repository is released under the [MIT License](https://github.com/MathEXLab/ATEMPO/blob/main/LICENSE).
+The [paper](https://arxiv.org/abs/2610.36536) itself is distributed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and is not covered by the MIT License.

@@ -4,21 +4,50 @@ version = "0.1.0"
 description = "ATEMPO: Amortized Transfer Entropy Model Per-lag Over-time"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Emma Andrews" },
+    { name = "Konstantinos Kontras" },
+    { name = "Keane Ong" },
+    { name = "Maarten De Vos" },
+    { name = "Gianmarco Mengaldo" },
+]
+keywords = [
+    "transfer entropy",
+    "information theory",
+    "time series",
+    "causal discovery",
+    "lag detection",
+    "score-based models",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
-    "torch>=2.4,<2.9",  # driver on this machine supports up to CUDA 12.8
+    "torch>=2.4",       # local CUDA-driver cap lives in [tool.uv] below
     "tqdm>=4.66",
 ]
+
+[project.urls]
+Homepage = "https://github.com/MathEXLab/ATEMPO"
+Repository = "https://github.com/MathEXLab/ATEMPO"
+Issues = "https://github.com/MathEXLab/ATEMPO/issues"
+Paper = "https://arxiv.org/abs/2610.36536"
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
     "matplotlib>=3.8",
-]
-# the AGM-TE benchmark data simulators used by the TENDE paper (Appendix C.1)
-agm = [
-    "te-datasim @ git+https://github.com/dkornai/TE_datasim",
 ]
 # text encoders for the MMTT-Bench experiment (experiments/mmtt-bench.py).
 # torch is pinned above, so install with `uv sync --extra text` rather than
@@ -37,7 +66,6 @@ analysis = [
     "dtaidistance>=2.3",  # DTW baseline; the C backend matters, a banded
                           # alignment on 10k samples is ~10 ms against 0.5 s
                           # unbanded in pure Python
-    "npeet @ git+https://github.com/gregversteeg/NPEET",   # kNN CMI baseline
 ]
 # the WEATHER-5K benchmark's iTransformer (WEATHER-5K/run.py, bundled with its own reformer/sktime copies)
 weather5k = [
@@ -55,8 +83,26 @@ notebook = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.hatch.metadata]
-allow-direct-references = true      # git dependencies (te-datasim, npeet)
+# Git-only dependencies. PyPI rejects direct references in published metadata,
+# so these are dependency groups (repo-local, never published) instead of
+# extras: `uv sync --group agm --group npeet`.
+[dependency-groups]
+# the AGM-TE benchmark data simulators used by the TENDE paper (Appendix C.1)
+agm = [
+    "te-datasim @ git+https://github.com/dkornai/TE_datasim",
+]
+# kNN CMI baseline, used alongside the `analysis` extra
+npeet = [
+    "npeet @ git+https://github.com/gregversteeg/NPEET",
+]
+
+[tool.uv]
+# Not part of the published package: this machine's driver supports up to
+# CUDA 12.8, which torch 2.9+ wheels no longer target.
+constraint-dependencies = ["torch<2.9"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/atempo", "/atempo_datasets", "/tests", "/README.md", "/LICENSE", "/pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["atempo", "atempo_datasets"]

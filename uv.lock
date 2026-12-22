@@ -16,6 +16,9 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+constraints = [{ name = "torch", specifier = "<2.9" }]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.5"
@@ -70,13 +73,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-agm = [
-    { name = "te-datasim" },
-]
 analysis = [
     { name = "dtaidistance" },
     { name = "joblib" },
-    { name = "npeet" },
     { name = "pandas" },
     { name = "scikit-learn" },
     { name = "statsmodels" },
@@ -99,6 +98,14 @@ weather5k = [
     { name = "einops" },
 ]
 
+[package.dev-dependencies]
+agm = [
+    { name = "te-datasim" },
+]
+npeet = [
+    { name = "npeet" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "dtaidistance", marker = "extra == 'analysis'", specifier = ">=2.3" },
@@ -109,7 +116,6 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'dev'", specifier = ">=3.8" },
     { name = "nbclient", marker = "extra == 'notebook'", specifier = ">=0.10" },
     { name = "nbformat", marker = "extra == 'notebook'", specifier = ">=5.10" },
-    { name = "npeet", marker = "extra == 'analysis'", git = "https://github.com/gregversteeg/NPEET" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pandas", marker = "extra == 'analysis'", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
@@ -118,11 +124,14 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.11" },
     { name = "sentence-transformers", marker = "extra == 'text'", specifier = ">=5.0" },
     { name = "statsmodels", marker = "extra == 'analysis'", specifier = ">=0.14" },
-    { name = "te-datasim", marker = "extra == 'agm'", git = "https://github.com/dkornai/TE_datasim" },
-    { name = "torch", specifier = ">=2.4,<2.9" },
+    { name = "torch", specifier = ">=2.4" },
     { name = "tqdm", specifier = ">=4.66" },
 ]
-provides-extras = ["dev", "agm", "text", "analysis", "weather5k", "notebook"]
+provides-extras = ["dev", "text", "analysis", "weather5k", "notebook"]
+
+[package.metadata.requires-dev]
+agm = [{ name = "te-datasim", git = "https://github.com/dkornai/TE_datasim" }]
+npeet = [{ name = "npeet", git = "https://github.com/gregversteeg/NPEET" }]
 
 [[package]]
 name = "attrs"
