@@ -6,11 +6,6 @@ time, returns the whole transfer-entropy surface TE(k, l, t) by forward passes:
 every source depth k, every conditioning depth l, every position t in the
 recording, from a single fit.
 
-ATEMPO extends [Galeano Muñoz et al., *TENDE: Transfer Entropy Neural Diffusion
-Estimation* (AISTATS 2026)](https://arxiv.org/abs/2510.14096), which fixes (k, l)
-before training. At k = l = 1 the per-lag encoding collapses to the original
-per-variable one, so the base case reproduces the published method.
-
 ```python
 from atempo import transfer_entropy_profile, transfer_entropy_over_time
 
@@ -22,6 +17,11 @@ M_t, centres = transfer_entropy_over_time(source, target, max_k=6,    # (W, 6, 3
 Naming: the package is `atempo` and the estimator class is `ATEMPO`. Result files use the method strings `ATEMPO`,
 `ATEMPO lag only` (the lag-amortised ablation without time conditioning),
 `ATEMPO lag only (per-window)` (the same, refitted per window).
+
+Results are compared directly to TENDE: Transfer Entropy Neural Diffusion
+Estimation [Galeano Muñoz et al.,(AISTATS 2026)](https://arxiv.org/abs/2510.14096), which fixes (k, l)
+before training. At k = l = 1 the ATEMPO per-lag encoding collapses to the TENDE
+per-variable one.
 
 ## Layout
 
@@ -44,7 +44,20 @@ analytic TE for every (k, l) cell) and the moving-lag systems `switch`, `drift`,
 `switch_sq`, `switch_sq_wk`. Estimators: ATEMPO, TENDE, NPEET, MINE, CCMI, NJEE, PCMI,
 Liang-Kleeman, DTW, plus random and the benchmark default where a forecaster is involved.
 
-## Setup
+## Installation
+
+To use the estimator on your own data, install the package from PyPI:
+
+```bash
+pip install atempo          # or: uv add atempo
+```
+
+This installs `atempo` (the estimator) and `atempo_datasets` (the synthetic
+benchmark systems) with their dependencies: NumPy, SciPy, PyTorch and tqdm. The
+experiments, notebooks and baselines are not part of the package; to reproduce
+the paper, clone this repository and follow the next section.
+
+## Setup for reproducing the paper
 
 ```bash
 uv venv && uv sync                                  # Python 3.12, torch < 2.9 (CUDA 12.8 driver)

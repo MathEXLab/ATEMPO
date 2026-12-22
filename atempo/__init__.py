@@ -33,7 +33,7 @@ from .estimator import (ATEMPO, TENDE, transfer_entropy, transfer_entropy_over_t
 from .network import ScoreNet
 from .sde import VPSDE
 
-__version__ = "0.2.0"
+__version__ = "0.1.0"
 
 __all__ = [
     "ATEMPO",
