@@ -1,3 +1,10 @@
+<a href="https://www.mathexlab.com/software/#atempo">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MathEXLab/ATEMPO/main/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/MathEXLab/ATEMPO/main/assets/logo.svg" alt="ATEMPO, a MathEXLab package" height="72">
+  </picture>
+</a>
+
 # ATEMPO — Amortized Transfer Entropy Model Per-lag Over-time
 
 Code and experiments for *ATEMPO: Amortized Transfer Entropy Model Per-lag
