@@ -12,6 +12,8 @@
 
 *A Python package that estimates transfer entropy between time series at every lag depth and every moment of a recording, from a single fit of one network.*
 
+---
+
 Code and experiments for *ATEMPO: Amortized Transfer Entropy Model Per-lag
 Over-time* (ICLR 2027). One score network, conditioned on a per-lag encoding and on series
 time, returns the whole transfer-entropy surface TE(k, l, t) by forward passes:
