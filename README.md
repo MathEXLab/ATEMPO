@@ -6,6 +6,11 @@
 </a>
 
 # ATEMPO — Amortized Transfer Entropy Model Per-lag Over-time
+[![Paper](https://img.shields.io/badge/paper-ICLR%202027-blue)](https://openreview.net/forum?id=jjps5dC3ZW)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/MathEXLab/ATEMPO/blob/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/atempo)](https://pypi.org/project/atempo/)
+
+*A Python package that estimates transfer entropy between time series at every lag depth and every moment of a recording, from a single fit of one network.*
 
 Code and experiments for *ATEMPO: Amortized Transfer Entropy Model Per-lag
 Over-time* (ICLR 2027). One score network, conditioned on a per-lag encoding and on series
